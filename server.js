@@ -12,6 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 import {validDate,validTime,toCents,calculateShift,weekOf,makeReport,SERVICES,STATUSES,generateRateId} from './lib.js';
 import {EXPENSE_TYPES} from './care-logic.js';
+import {registerPortal} from './portal.js';
 import {registerFamilyRoutes} from './family-routes.js';
 import {registerCareRoutes} from './feature-routes.js';
 
@@ -57,6 +58,7 @@ app.post('/api/login',rateLimit({windowMs:900000,limit:8,standardHeaders:'draft-
  if(email!==process.env.ADMIN_EMAIL.trim().toLowerCase()||!await bcrypt.compare(password,process.env.ADMIN_PASSWORD_HASH))return fail(res,'Incorrect credentials.',401);
  req.session.regenerate(err=>{if(err)return fail(res,'Unable to sign in.',500);req.session.user='owner';req.session.csrf=crypto.randomBytes(24).toString('hex');req.session.save(e=>e?fail(res,'Unable to sign in.',500):res.json({authenticated:true,csrf:req.session.csrf}));});
 }));
+await registerPortal(app,{db,client,auth,csrf,wrap});
 app.use('/api',auth);
 app.post('/api/logout',csrf,(req,res)=>req.session.destroy(e=>e?fail(res,'Sign-out error.',500):res.clearCookie('nanny.sid').json({ok:true})));
 registerFamilyRoutes(app,{db,client,csrf,wrap});
