@@ -2,9 +2,11 @@ import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'node:cr
 
 const callbackPath = '/portal-api/manage/google/callback';
 const googleApi = 'https://www.googleapis.com/calendar/v3';
+const writeScope = 'https://www.googleapis.com/auth/calendar.app.created';
 const scopes = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/calendar.events.freebusy',
+  writeScope,
 ];
 const digest = value => createHash('sha256').update(value).digest('hex');
 
@@ -56,7 +58,7 @@ export async function createGoogleCalendar(db, env = process.env) {
   if (config) await states.createIndex({expiresAt: 1}, {expireAfterSeconds: 0});
   let cachedToken;
 
-  async function googleRequest(url, options) {
+  async function googleRequest(url, options, allowedStatuses = []) {
     let response;
     try {
       response = await fetch(url, {...options, redirect: 'error', signal: AbortSignal.timeout(6000)});
@@ -64,10 +66,11 @@ export async function createGoogleCalendar(db, env = process.env) {
       throw new CalendarError('Google Calendar could not be reached. Try again shortly.');
     }
     if (response.status === 204) return null;
+    if (allowedStatuses.includes(response.status)) return {httpStatus: response.status};
     const data = await response.json().catch(() => null);
     if (data?.error === 'invalid_grant' || response.status === 401) {
       cachedToken = undefined;
-      throw new CalendarError('Google Calendar access expired. Reconnect your Google account.');
+      throw new CalendarError('Google Calendar access expired. Reconnect your Google account.', 409);
     }
     if (!response.ok || !data) throw new CalendarError('Google Calendar could not complete this request.');
     return data;
@@ -102,7 +105,7 @@ export async function createGoogleCalendar(db, env = process.env) {
     try {
       refreshToken = decrypt(connection.token, config.key);
     } catch {
-      throw new CalendarError('Stored Google Calendar access could not be read. Reconnect your Google account.');
+      throw new CalendarError('Stored Google Calendar access could not be read. Reconnect your Google account.', 409);
     }
     return accessToken(refreshToken, config.clientId, config.clientSecret);
   }
@@ -128,11 +131,11 @@ export async function createGoogleCalendar(db, env = process.env) {
     });
   }
 
-  async function listCalendars(token) {
+  async function listCalendars(token, includeDescription = false) {
     const calendars = [];
     let pageToken;
     do {
-      const params = new URLSearchParams({maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,deleted)'});
+      const params = new URLSearchParams({maxResults: '250', fields: 'nextPageToken,items(id,summary,summaryOverride,primary,deleted'+(includeDescription?',description':'')+')'});
       if (pageToken) params.set('pageToken', pageToken);
       const page = await googleRequest(googleApi + '/users/me/calendarList?' + params, {
         headers: {Authorization: 'Bearer ' + token},
@@ -141,6 +144,7 @@ export async function createGoogleCalendar(db, env = process.env) {
         id: calendar.id,
         label: calendar.summaryOverride || calendar.summary || calendar.id,
         primary: Boolean(calendar.primary),
+        ...(includeDescription ? {description: calendar.description} : {}),
       })));
       pageToken = page.nextPageToken;
     } while (pageToken);
@@ -152,6 +156,30 @@ export async function createGoogleCalendar(db, env = process.env) {
     await busyPeriods(token, ids, new Date(now), new Date(now + 86400000));
   }
 
+  async function bookingCalendar(connection, token) {
+    if (connection.bookingCalendarId) return connection.bookingCalendarId;
+    const owner = {_id: connectionId, connectionVersion: connection.connectionVersion};
+    const lease = randomBytes(16).toString('hex');
+    const locked = await connections.updateOne(
+      {...owner, bookingCalendarId: {$exists: false},
+        $or: [{setupUntil: {$exists: false}}, {setupUntil: {$lt: new Date()}}]},
+      {$set: {setupUntil: new Date(Date.now()+60000), setupLease: lease}},
+    );
+    if (!locked.matchedCount) throw new CalendarError('The booking calendar is being prepared. Try again shortly.');
+    const marker = 'Care Ledger booking calendar '+digest(config.clientId).slice(0, 24);
+    const existing = (await listCalendars(token, true)).find(calendar => calendar.description === marker);
+    const calendar = existing ?? await googleRequest(googleApi+'/calendars', {
+      method: 'POST',
+      headers: {Authorization: 'Bearer '+token,'Content-Type': 'application/json'},
+      body: JSON.stringify({summary:'Care Ledger Bookings',description:marker,timeZone:'Australia/Melbourne'}),
+    });
+    if (!calendar?.id) throw new CalendarError('Google could not create the booking calendar.');
+    const saved = await connections.updateOne({...owner, setupLease:lease},
+      {$set:{bookingCalendarId:calendar.id},$unset:{setupUntil:'',setupLease:''}});
+    if (!saved.matchedCount) throw new CalendarError('The Google connection changed while preparing the booking calendar.');
+    return calendar.id;
+  }
+
   return {
     async status() {
       const connection = await connections.findOne({_id: connectionId}, {projection: {token: 0}});
@@ -160,6 +188,7 @@ export async function createGoogleCalendar(db, env = process.env) {
         mode: connection?.disconnected ? 'manual' : connection ? 'connected' :
           env.GOOGLE_CALENDAR_REFRESH_TOKEN ? 'legacy' : 'manual',
         selected: connection?.selected ?? [],
+        bookingSyncEnabled: Boolean(connection?.canWrite && !connection.disconnected),
       };
     },
 
@@ -200,9 +229,9 @@ export async function createGoogleCalendar(db, env = process.env) {
       const calendars = await listCalendars(result.access_token);
       const primary = calendars.find(calendar => calendar.primary);
       if (!primary) throw new CalendarError('Google did not return a primary calendar.');
-      const previous = await connections.findOne({_id: connectionId}, {projection: {selected: 1, primaryId: 1}});
+      const previous = await connections.findOne({_id: connectionId}, {projection: {selected: 1, primaryId: 1, bookingCalendarId: 1}});
       const sameAccount = previous?.primaryId === primary.id;
-      const selected = sameAccount ? previous.selected
+      const selected = sameAccount ? (previous.selected ?? [])
         .map(saved => calendars.find(calendar => calendar.id === saved.id)).filter(Boolean) : [];
       if (!selected.length) selected.push(primary);
       await readableWindow(result.access_token, selected.map(calendar => calendar.id));
@@ -211,6 +240,8 @@ export async function createGoogleCalendar(db, env = process.env) {
         connectionVersion: randomBytes(16).toString('hex'),
         token: encrypt(result.refresh_token, config.key),
         primaryId: primary.id,
+        canWrite: typeof result.scope !== 'string' || result.scope.split(/\s+/).includes(writeScope),
+        ...(sameAccount && previous.bookingCalendarId ? {bookingCalendarId:previous.bookingCalendarId} : {}),
         selected,
       }, {upsert: true});
       cachedToken = undefined;
@@ -248,8 +279,54 @@ export async function createGoogleCalendar(db, env = process.env) {
 
     async disconnect(sessionId) {
       await states.deleteMany({session: digest(sessionId)});
-      await connections.replaceOne({_id: connectionId}, {_id: connectionId, disconnected: true}, {upsert: true});
+      await connections.updateOne({_id: connectionId},
+        {$set:{disconnected:true},$unset:{token:'',selected:'',canWrite:'',connectionVersion:'',setupLease:'',setupUntil:''}}, {upsert:true});
       cachedToken = undefined;
+    },
+
+    async syncTarget(session) {
+      const connection = await connections.findOne({_id:connectionId,disconnected:{$ne:true}}, {session,projection:{primaryId:1}});
+      return connection?.primaryId;
+    },
+
+    async syncBooking(booking) {
+      const connection = await connections.findOne({_id:connectionId,disconnected:{$ne:true}});
+      if (!connection || connection.primaryId !== booking.calendarSync.account) {
+        throw new CalendarError('Reconnect the original Google account to sync this booking.', 409);
+      }
+      if (!connection.canWrite) throw new CalendarError('Reconnect Google Calendar and allow booking event access.',409);
+      const token = await tokenFor(connection);
+      const calendarId = await bookingCalendar(connection,token);
+      const events = googleApi+'/calendars/'+encodeURIComponent(calendarId)+'/events';
+      const eventId = 'ca'+booking._id;
+      const headers = {Authorization:'Bearer '+token};
+      const existing = await googleRequest(events+'/'+eventId,{headers},[404,410]);
+      if (existing?.id === eventId && existing.status !== 'cancelled') return;
+      const busy = await busyPeriods(token,connection.selected.map(calendar=>calendar.id),booking.start,booking.end);
+      if (busy.some(period=>period.start<booking.end&&period.end>booking.start)) {
+        throw new CalendarError('This confirmed booking conflicts with Google Calendar. Resolve the conflict and retry.',409);
+      }
+      const currentConnection = await connections.findOne({_id:connectionId,connectionVersion:connection.connectionVersion},
+        {projection:{_id:1}});
+      if (!currentConnection) throw new CalendarError('The Google connection changed. Retry calendar sync.',409);
+      const created = await googleRequest(events, {
+        method:'POST',
+        headers:{...headers,'Content-Type':'application/json'},
+        body:JSON.stringify({
+          id:eventId,summary:'Care booking',visibility:'private',
+          start:{dateTime:booking.start.toISOString()},end:{dateTime:booking.end.toISOString()},
+        }),
+      },[404,409]);
+      if (created?.httpStatus===404) {
+        await connections.updateOne({_id:connectionId,connectionVersion:connection.connectionVersion,bookingCalendarId:calendarId},
+          {$unset:{bookingCalendarId:''}});
+        throw new CalendarError('Google is preparing a replacement booking calendar.');
+      }
+      if (created?.httpStatus===409) {
+        const current = await googleRequest(events+'/'+eventId,{headers});
+        if (current?.id === eventId && current.status !== 'cancelled') return;
+      }
+      if (created?.id !== eventId) throw new CalendarError('Google could not verify the booking event.');
     },
 
     async availableSlots(slots) {

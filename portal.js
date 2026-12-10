@@ -3,6 +3,8 @@ import rateLimit from 'express-rate-limit';
 import {ObjectId} from 'mongodb';
 import {randomBytes,createHash} from 'node:crypto';
 import {DateTime} from 'luxon';
+import {createBookingCalendarSync} from './booking-calendar-sync.js';
+import {createWeeklyAvailability, parseWeeklyAvailability} from './booking-availability.js';
 import {createGoogleCalendar, registerGoogleCalendarRoutes} from './google-calendar.js';
 
 const zone='Australia/Melbourne';
@@ -29,8 +31,10 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  await slots.createIndex({reference:1},{unique:true,sparse:true});
  await invites.createIndex({expires:1},{expireAfterSeconds:0});
  const google=await createGoogleCalendar(db);
+ const calendarSync=await createBookingCalendarSync(slots,google);
  const config=db.collection('bookingConfig');
  await config.updateOne({_id:'calendar'},{$setOnInsert:{revision:0}},{upsert:true});
+ const weeklyAvailability=createWeeklyAvailability(config,slots,client);
  const clientOnly=(req,res,next)=>req.session.user==='client'?next():res.status(401).json({error:'Family sign-in required.'});
  const endpoint=fn=>wrap(async(req,res)=>{try{await fn(req,res);}catch(e){
   if(e.status===400||e.status===503)return res.status(e.status).json({error:e.message});
@@ -82,11 +86,12 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   const fid=familyId(req),now=new Date();
   const week=DateTime.fromISO(req.query.week||DateTime.now().setZone(zone).toISODate(),{zone}).startOf('week');
   if(!week.isValid)invalid('Choose a valid week.');
+  await weeklyAvailability.ensure();
   const [family,account,children,expenses,bookings,open]=await Promise.all([
    families.findOne({_id:fid},{projection:{name:1}}),accounts.findOne({familyId:fid},{projection:{passwordHash:0}}),
    db.collection('children').find({familyId:fid,removed:{$ne:true}},{projection:{name:1,archived:1}}).toArray(),
    db.collection('expenses').find({familyId:fid,purchaseDate:{$gte:week.toISODate(),$lt:week.plus({weeks:1}).toISODate()}},{projection:{purchaseDate:1,description:1,amountCents:1,expenseType:1}}).sort({purchaseDate:1}).toArray(),
-   slots.find({familyId:fid,end:{$gt:now}}).sort({start:1}).toArray(),slots.find({status:'available',start:{$gt:now}}).sort({start:1}).toArray()]);
+   slots.find({familyId:fid,end:{$gt:now}},{projection:{calendarSync:0}}).sort({start:1}).toArray(),slots.find({status:'available',start:{$gt:now}}).sort({start:1}).toArray()]);
   let available=[],calendarError;
   try{available=await google.availableSlots(open);}catch{calendarError="Availability could not be verified. Please check back shortly.";}
   res.json({calendarError,csrf:req.session.csrf,family,account,children,expenses,week:week.toISODate(),bookings,open:available.map(s=>({_id:s._id,start:s.start,end:s.end,deposit:deposit(s,now)}))});
@@ -118,9 +123,19 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  app.use('/portal-api/manage',auth);
  registerGoogleCalendarRoutes(app,{google,csrf,wrap});
  app.get('/portal-api/manage',endpoint(async(req,res)=>{
-  const rows=await slots.find({$or:[{end:{$gt:new Date()}},{status:'deposit'}]}).sort({start:1}).toArray();
+  await weeklyAvailability.ensure();
+  const {weekly}=await config.findOne({_id:'calendar'},{projection:{weekly:1}});
+  const rows=await slots.find({$or:[{end:{$gt:new Date()}},{status:'deposit'},{'calendarSync.state':{$in:['pending','attention']}}]},
+   {projection:{'calendarSync.account':0,'calendarSync.lease':0}}).sort({start:1}).toArray();
+  const openings=rows.filter(row=>row.status==='available'&&row.start>new Date());
+  try{
+   const visible=new Set((await google.availableSlots(openings)).map(row=>String(row._id)));
+   for(const row of openings)if(!visible.has(String(row._id)))row.calendarAvailability='busy';
+  }catch{
+   for(const row of openings)row.calendarAvailability='unknown';
+  }
   const children=await db.collection('children').find({removed:{$ne:true}},{projection:{familyId:1,name:1}}).toArray();
-  res.json({csrf:req.session.csrf,rows,children,families:await families.find({},{projection:{name:1}}).sort({name:1}).toArray(),accounts:await accounts.find({},{projection:{familyId:1,phone:1,emergency:1,agreement:1,childNotes:1}}).toArray()});
+  res.json({csrf:req.session.csrf,weekly,rows,children,families:await families.find({},{projection:{name:1}}).sort({name:1}).toArray(),accounts:await accounts.find({},{projection:{familyId:1,phone:1,emergency:1,agreement:1,childNotes:1}}).toArray()});
  }));
  app.post('/portal-api/manage/invite',csrf,endpoint(async(req,res)=>{
   const fid=slotId(req.body.id);
@@ -134,6 +149,12 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   const result=await accounts.updateOne({familyId:slotId(req.body.id)},{$set:{agreement}});
   if(!result.matchedCount)invalid('Choose a family with a portal account.');res.json({ok:true});
  }));
+ app.post('/portal-api/manage/weekly',csrf,endpoint(async(req,res)=>{
+  let weekly;
+  try{weekly=parseWeeklyAvailability(req.body);}catch(error){invalid(error.message);}
+  await weeklyAvailability.save(weekly);
+  res.json({ok:true});
+ }));
  app.post('/portal-api/manage/slots',csrf,endpoint(async(req,res)=>{
   const b=req.body,start=instant(b.start),end=instant(b.end),noticeHours=Number(b.noticeHours);
   if(start<=new Date()||end<=start||!Number.isInteger(noticeHours)||noticeHours<1||noticeHours>8760)invalid('Check the future time range and notice hours.');
@@ -143,6 +164,10 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
    if(await slots.findOne({start:{$lt:end},end:{$gt:start}},{session}))invalid('This period overlaps another calendar slot.');
    await slots.insertOne(doc,{session});
   }));res.json({ok:true});
+ }));
+ app.post('/portal-api/manage/calendar-retry',csrf,endpoint(async(req,res)=>{
+  if(!await calendarSync.retry(slotId(req.body.id)))invalid('This booking does not need a calendar retry.');
+  res.json({ok:true});
  }));
  app.post('/portal-api/manage/action',csrf,endpoint(async(req,res)=>{
   const _id=slotId(req.body.id),action=req.body.action;
@@ -155,13 +180,25 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   await client.withSession(session=>session.withTransaction(async()=>{
    const row=await slots.findOne({_id},{session});
    if(!row||(row.start<=new Date()&&action!=='paid'))invalid('Refresh the calendar.');
-   if(action==='withdraw'&&row.status==='available')await slots.deleteOne({_id},{session});
+   if(action==='withdraw'&&row.status==='available'&&row.source!=='weekly')await slots.deleteOne({_id},{session});
    else if(action==='approve'&&row.status==='callback'&&row.reference===pending.reference){
     await accounts.updateOne({familyId:row.familyId},{$set:{approved:true}},{session});
     await slots.updateOne({_id},{$set:{status:'deposit'}},{session});
-   }else if(action==='paid'&&row.status==='deposit')await slots.updateOne({_id},{$set:{status:'confirmed'}},{session});
-   else if(action==='release'&&['callback','deposit'].includes(row.status))await slots.updateOne({_id},{$set:{status:'available'},$unset:{familyId:'',reference:'',deposit:''}},{session});
+   }else if(action==='paid'&&row.status==='deposit'){
+    const account=await google.syncTarget(session);
+    const confirmed={status:'confirmed'};
+    if(account)confirmed.calendarSync={state:'pending',attempts:0,nextAt:new Date(),account};
+    await slots.updateOne({_id},{$set:confirmed},{session});
+   }
+   else if(action==='release'&&['callback','deposit'].includes(row.status)){
+    if(row.source==='weekly'){
+     await config.updateOne({_id:'calendar'},{$unset:{materializedFor:''},$inc:{revision:1}},{session});
+     await slots.deleteOne({_id},{session});
+    }else await slots.updateOne({_id},{$set:{status:'available'},$unset:{familyId:'',reference:'',deposit:''}},{session});
+   }
    else invalid('This action is no longer available.');
-  }));res.json({ok:true});
+  }));
+  if(action==='paid')void calendarSync.kick();
+  res.json({ok:true});
  }));
 }

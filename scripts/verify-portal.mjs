@@ -76,6 +76,8 @@ try{
  await page.getByText(/Your carer will call before requesting payment/).waitFor();
  const booking=(await get(first,'/portal-api/home')).bookings[0];assert.equal(booking.deposit,2550);
  assert.equal((await get(second,'/portal-api/home')).bookings.length,0);
+ await post(second,'/portal-api/request',{id:booking._id,deposit:2550},otherSession.csrf,400);
+ await post(second,'/portal-api/manage/action',{id:booking._id,action:'paid'},otherSession.csrf,401);
  await manage('action',{id:booking._id,action:'paid'},400);
  await manage('action',{id:booking._id,action:'approve'});
  await page.reload();await page.getByText('Transfer $25.50 using '+booking.reference,{exact:false}).waitFor();
@@ -119,9 +121,56 @@ try{
  const blocked=await db.collection('bookingSlots').findOne({start:busyStart.toJSDate()});
  const filtered=await get(second,'/portal-api/home');
  assert.ok(!filtered.open.some(s=>s._id===String(blocked._id)));
+ assert.equal((await get(owner,'/portal-api/manage')).rows.find(row=>row._id===String(blocked._id)).calendarAvailability,'busy');
  assert.ok(!JSON.stringify(filtered).includes('Personal test calendar'));
  assert.ok(!JSON.stringify(filtered).includes(booking.reference));
  await post(second,'/portal-api/request',{id:String(blocked._id),deposit:2550},otherSession.csrf,400);
+ const syncId=(await db.collection('bookingSlots').insertOne({
+  start:busyStart.toJSDate(),end:busyEnd.toJSDate(),familyId:fid,status:'deposit',reference:'TEST-GOOGLE',deposit:2500,
+ })).insertedId;
+ await manage('action',{id:String(syncId),action:'paid'});
+ async function waitForSync(state,id=syncId){
+  for(let i=0;i<60;i++){
+   const booking=await db.collection('bookingSlots').findOne({_id:id});
+   assert.equal(booking.status,'confirmed');
+   if(booking.calendarSync?.state===state)return booking.calendarSync;
+   await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.fail('Calendar sync did not reach '+state);
+ }
+ await waitForSync('attention');
+ assert.equal((await get(second,'/portal-api/home')).bookings.find(s=>s._id===String(syncId)).calendarSync,undefined);
+ await manage('google/calendars',{ids:['test-primary']});
+ await manage('calendar-retry',{id:String(syncId)});
+ await waitForSync('synced');
+ await db.collection('bookingSlots').updateOne({_id:syncId},{$set:{'calendarSync.state':'attention'}});
+ await manage('calendar-retry',{id:String(syncId)});
+ await waitForSync('synced');
+ async function reconnect(revoked=false){
+  const consent=new URL((await manage('google/connect',{})).url);
+  const callback=new URL(base+google+'/callback');
+  callback.search=new URLSearchParams({
+   state:consent.searchParams.get('state'),
+   code:(revoked?'revoked:':'')+consent.searchParams.get('code_challenge'),
+  });
+  assert.equal((await owner.request.get(callback.href,{maxRedirects:0})).headers().location,'/portal.html?calendar=connected');
+ }
+ await reconnect(true);
+ const reconnectId=(await db.collection('bookingSlots').insertOne({
+  start:busyStart.minus({hours:2}).toJSDate(),end:busyStart.toJSDate(),
+  familyId:fid,status:'deposit',reference:'TEST-RECONNECT',deposit:2500,
+ })).insertedId;
+ await manage('action',{id:String(reconnectId),action:'paid'});
+ const reconnectSync=await waitForSync('attention',reconnectId);
+ assert.equal(reconnectSync.attempts,1);
+ assert.match(reconnectSync.error,/Reconnect your Google account/);
+ await carer.reload();
+ await carer.locator('#requests').getByText(/Reconnect your Google account/).waitFor();
+ const familyView=await get(second,'/portal-api/home');
+ assert.equal(familyView.bookings.find(row=>row._id===String(reconnectId)).calendarSync,undefined);
+ await reconnect();
+ await manage('calendar-retry',{id:String(reconnectId)});
+ await waitForSync('synced',reconnectId);
  await manage('slots',{...slot,start:format(busyStart.plus({days:1})),end:format(busyEnd.plus({days:1}))});
  const stale=await db.collection('bookingSlots').findOne({start:busyStart.plus({days:1}).toJSDate()});
  assert.ok((await get(second,'/portal-api/home')).calendarError);
@@ -129,6 +178,34 @@ try{
  await manage('google/disconnect',{});
  assert.equal((await get(owner,google)).mode,'manual');
  assert.ok((await get(second,'/portal-api/home')).open.some(s=>s._id===String(blocked._id)));
+ const schedule={days:[start.weekday],start:'12:00',end:'14:00',duration:60,noticeHours:48,standard:'20',short:'40',offFrom:'',offThrough:''};
+ await carer.setViewportSize({width:375,height:812});
+ await carer.reload();
+ const weeklyForm=carer.locator('#weekly-availability');
+ await weeklyForm.locator('[name=days][value="'+start.weekday+'"]').check();
+ for(const name of ['start','end','duration','noticeHours','standard','short']){
+  await weeklyForm.locator('[name='+name+']').fill(String(schedule[name]));
+ }
+ await weeklyForm.getByRole('button',{name:'Save weekly availability'}).click();
+ await carer.getByText('Weekly availability saved.',{exact:true}).waitFor();
+ assert.equal(await carer.evaluate(()=>document.documentElement.scrollWidth),375);
+ const repeating=await db.collection('bookingSlots').find({source:'weekly',status:'available'}).sort({start:1}).toArray();
+ assert.equal(repeating.length,12);
+ const repeatingSlot=repeating[0];
+ const portal=await get(second,'/portal-api/home');
+ const opening=portal.open.find(s=>s._id===String(repeatingSlot._id));
+ await post(second,'/portal-api/request',{id:opening._id,deposit:opening.deposit},otherSession.csrf);
+ const off=start.plus({weeks:1}).toISODate();
+ await manage('weekly',{...schedule,offFrom:off,offThrough:off});
+ assert.equal(await db.collection('bookingSlots').countDocuments({source:'weekly',status:'available'}),9);
+ assert.equal((await db.collection('bookingSlots').findOne({_id:repeatingSlot._id})).status,'deposit');
+ await manage('weekly',{days:[]});
+ assert.equal(await db.collection('bookingSlots').countDocuments({source:'weekly',status:'available'}),0);
+ assert.ok(await db.collection('bookingSlots').findOne({_id:repeatingSlot._id}));
+ await carer.reload();
+ await carer.getByRole('heading',{name:'Availability calendar'}).waitFor();
+ await carer.locator('#carer-week').getByRole('button',{name:'Next week'}).click();
+ console.log('Weekly availability passed: recurring sessions, time off, navigation and existing booking preservation.');
  console.log('Google Calendar integration passed with a simulated provider: session-bound consent, encrypted storage, selection, privacy, busy-time checks, provider outage and disconnect.');
  console.log('Portal integration passed: invitations, onboarding, weekly expense privacy, owner isolation, callback, deposit tiers, transfer confirmation and concurrent requests.');
 }finally{

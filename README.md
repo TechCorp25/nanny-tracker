@@ -64,6 +64,12 @@ Set these values on the server:
 
 Open **Booking management**, choose **Connect Google Calendar**, and grant consent. The primary calendar is selected initially. Use **Choose calendars** to add or change calendars and **Test connection** to verify that Google returns busy times. The app reads calendar names for the carer’s settings and uses only busy intervals for family availability. A Google outage prevents requests when the app cannot verify the chosen time. Disconnect removes the stored token from Care Ledger and returns to manual availability. To revoke the app’s Google grant as well, remove it from the Google account’s connected apps.
 
-An existing server-configured `GOOGLE_CALENDAR_REFRESH_TOKEN` and optional `GOOGLE_CALENDAR_ID` continue to work until the carer connects or disconnects through the portal. Published sessions remain in Care Ledger. Confirmed bookings still have an optional add-to-calendar link for families.
+An existing server-configured `GOOGLE_CALENDAR_REFRESH_TOKEN` and optional `GOOGLE_CALENDAR_ID` continue to work until the carer connects or disconnects through the portal. Published sessions remain in Care Ledger.
+
+Use **Weekly availability** to publish fixed-length sessions on selected working days over a rolling six-week window. Set the standard and short-notice deposits once for the schedule. Enter an inclusive date range to pause the repeating schedule for time off, and use **Publish a one-off session** for additional hours. Changing or stopping the schedule keeps requests and confirmed bookings.
+
+Once the carer confirms a transfer, Care Ledger queues an event on a dedicated **Care Ledger Bookings** calendar in the connected Google account. Existing connections with busy-time access only must reconnect and allow booking event access. The app creates one private event with a generic title and the session times. Keep the dedicated calendar private in Google. Families see their own bookings and may add them to their own calendars using the existing link.
+
+The carer can see sync progress in the booking calendar and under **Booking requests and deposits**. Temporary failures retry while the service is running. Resolve any Google conflict or reconnect the original account before using **Retry Google Calendar sync**. Care Ledger retains the confirmed booking and payment throughout. Bookings confirmed before the connection was active are excluded from automatic sync. Google Calendar edits never change Care Ledger booking records.
 
 Run `node scripts/verify-portal.mjs` for the isolated portal integration suite (Chromium, MongoDB replica set, port 4318).
