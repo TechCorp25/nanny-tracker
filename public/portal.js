@@ -46,6 +46,52 @@ async function client(){
  el('expenses').replaceChildren();for(const e of data.expenses){const row=node('tr',el('expenses'));for(const value of [e.purchaseDate,e.description,money(e.amountCents)])node('td',row,value);}
  el('total').textContent=data.expenses.length?'Weekly total '+money(data.expenses.reduce((sum,e)=>sum+e.amountCents,0)):'No expenses this week.';
 }
+async function calendarSettings(){
+ const settings=await api('manage/google');
+ const status=el('google-status'),actions=el('google-actions'),selection=el('google-selection');
+ actions.replaceChildren();
+ selection.hidden=true;
+ if(settings.mode==='connected'){
+  status.textContent='Google connected. Checking busy times on '+settings.selected.map(c=>c.label).join(', ')+'.';
+  action(actions,'Choose calendars',async()=>{
+   const {calendars}=await api('manage/google/calendars');
+   const list=el('google-calendars');list.replaceChildren();
+   for(const calendar of calendars){
+    const label=node('label',list),input=document.createElement('input');
+    input.type='checkbox';input.name='calendar';input.value=calendar.id;
+    input.checked=settings.selected.some(selected=>selected.id===calendar.id);
+    label.append(input,document.createTextNode(calendar.label));
+   }
+   selection.hidden=false;
+  });
+  action(actions,'Test connection',async()=>{
+   await api('manage/google/test',{});
+   status.textContent='Google Calendar verified. Checking '+settings.selected.map(c=>c.label).join(', ')+'.';
+  });
+ }
+ if(settings.mode==='legacy')status.textContent='Using a Google calendar configured on the server.';
+ if(settings.mode==='manual')status.textContent='Manual availability. Connect Google to block times when you’re busy.';
+ if(settings.enabled)action(actions,settings.mode==='connected'?'Reconnect Google Calendar':'Connect Google Calendar',async()=>{
+  const result=await api('manage/google/connect',{});
+  location.assign(result.url);
+ });
+ else node('p',actions,'Google account connection requires server setup.');
+ if(settings.mode!=='manual')action(actions,'Disconnect Google Calendar',async()=>{
+  if(!window.confirm('Disconnect Google Calendar? Published sessions will use manual availability.'))return;
+  await api('manage/google/disconnect',{});
+  await calendarSettings();
+ });
+}
+el('google-selection').onsubmit=async event=>{
+ event.preventDefault();
+ event.submitter.disabled=true;
+ try{
+  const ids=new FormData(event.currentTarget).getAll('calendar');
+  await api('manage/google/calendars',{ids});
+  await calendarSettings();
+ }catch(error){el('notice').textContent=error.message;}
+ finally{event.submitter.disabled=false;}
+};
 async function owner(){
  const data=await api('manage');csrf=data.csrf;show('owner');el('title').textContent='Booking management';
  const names=new Map(data.families.map(f=>[f._id,f.name])),accounts=new Map(data.accounts.map(a=>[a.familyId,a]));
@@ -80,7 +126,14 @@ async function init(){
  const session=await (await fetch('/api/session')).json();
  if(session.authenticated){
   if(location.pathname==='/'){location.replace('/carer.html'+location.hash);return;}
-  return owner();
+  await owner();
+  const outcome=new URLSearchParams(location.search).get('calendar');
+  if(outcome){
+   el('notice').textContent=outcome==='connected'?'Google Calendar connected. Review the selected calendars.':'Google Calendar could not be connected. Check your permissions and try again.';
+   history.replaceState(null,'',location.pathname);
+  }
+  try{await calendarSettings();}catch(error){el('google-status').textContent=error.message;}
+  return;
  }
  await client().catch(error=>{if(error.message==='Family sign-in required.')show('guest');else throw error;});
 }

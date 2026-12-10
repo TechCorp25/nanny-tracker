@@ -115,3 +115,8 @@ dialog::backdrop{background:#21002780}.edit-child{min-width:0;border:1px solid v
 .top .secondary{background:transparent;color:#fff;border-color:#ead1ee}.top .secondary:hover{background:#4d004d}
 #family-dialog-title:focus{outline:none}
 summary{min-height:44px}footer{color:#584e5e}.tablewrap td a{display:inline-flex;align-items:center;min-height:44px}
+
+#google-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#google-selection fieldset { min-width: 0; margin: 1rem 0; border: 1px solid var(--border); border-radius: 8px; }
+#google-calendars label { display: flex; align-items: center; gap: .65rem; min-height: 44px; margin: 0; overflow-wrap: anywhere; }
+#google-calendars input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--primary); }
