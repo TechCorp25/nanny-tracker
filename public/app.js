@@ -84,7 +84,7 @@ function attach(){
   catch(err){notice(err.message,true);}
  });
  $('logout').addEventListener('click',async()=>{
-  try{await api('logout',{method:'POST'});location.reload();}catch(e){notice(e.message,true);}
+  try{await api('logout',{method:'POST'});location.replace('/');}catch(e){notice(e.message,true);}
  });
  $('login-form').addEventListener('submit',async e=>{
   e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button');btn.disabled=true;
