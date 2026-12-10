@@ -52,6 +52,18 @@ The home page opens the family sign-in. Carers use the **Carer access** tab. Sig
 
 Publish each bookable session with Melbourne start/end times, two AUD deposit amounts and a notice threshold in hours. Notice strictly below the threshold uses the short-notice amount. Requests reserve the entire session and snapshot the deposit. A new family's first request requires a successful callback before payment instructions appear. Share bank details privately and reconcile transfers using the booking reference. Mark the deposit received to confirm the booking. Declining a pending request reopens the session.
 
-Optional Google Calendar availability uses the carer's OAuth client ID, client secret and offline refresh token in server environment variables `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` and `GOOGLE_CALENDAR_REFRESH_TOKEN`. Enable the Calendar API and authorize the carer's Google account with the `https://www.googleapis.com/auth/calendar.readonly` scope. `GOOGLE_CALENDAR_ID` defaults to `primary`. Busy events hide overlapping sessions and availability is checked again on request. This integration reads busy times only. Confirmed bookings include a link for the family to add an event to their own Google Calendar.
+### Connect the carer’s Google Calendar
+
+In Google Cloud, enable the Calendar API and create an OAuth client of type **Web application**. Configure the OAuth consent screen for the intended Google account. Register the app’s exact callback URL, for example `https://nanny-wage-tracker.onrender.com/portal-api/manage/google/callback`. For a testing OAuth app, add the carer's Google account as a test user. External apps in Google’s Testing mode receive refresh tokens with a seven-day lifetime for Calendar access.
+
+Set these values on the server:
+
+- `GOOGLE_CALENDAR_CLIENT_ID` and `GOOGLE_CALENDAR_CLIENT_SECRET` from the OAuth client.
+- `GOOGLE_CALENDAR_REDIRECT_URI` with the registered callback URL.
+- `GOOGLE_CALENDAR_TOKEN_KEY` with a persistent, random 32-byte encryption key written as 64 hexadecimal characters. Generate it with `openssl rand -hex 32` and keep it in Render’s environment.
+
+Open **Booking management**, choose **Connect Google Calendar**, and grant consent. The primary calendar is selected initially. Use **Choose calendars** to add or change calendars and **Test connection** to verify that Google returns busy times. The app reads calendar names for the carer’s settings and uses only busy intervals for family availability. A Google outage prevents requests when the app cannot verify the chosen time. Disconnect removes the stored token from Care Ledger and returns to manual availability. To revoke the app’s Google grant as well, remove it from the Google account’s connected apps.
+
+An existing server-configured `GOOGLE_CALENDAR_REFRESH_TOKEN` and optional `GOOGLE_CALENDAR_ID` continue to work until the carer connects or disconnects through the portal. Published sessions remain in Care Ledger. Confirmed bookings still have an optional add-to-calendar link for families.
 
 Run `node scripts/verify-portal.mjs` for the isolated portal integration suite (Chromium, MongoDB replica set, port 4318).

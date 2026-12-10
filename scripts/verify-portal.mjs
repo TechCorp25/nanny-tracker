@@ -10,12 +10,20 @@ import {DateTime} from 'luxon';
 const replica=await MongoMemoryReplSet.create({binary:{version:'7.0.14'},replSet:{count:1,args:['--nounixsocket']}});
 const client=new MongoClient(replica.getUri());
 const base='http://127.0.0.1:4318',admin='owner@example.test',password='test-only-passphrase';
+const start=DateTime.now().setZone('Australia/Melbourne').plus({days:5}).startOf('day').plus({hours:10});
+const busyStart=start.plus({days:2}),busyEnd=busyStart.plus({hours:2});
+const format=t=>t.toFormat("yyyy-MM-dd'T'HH:mm");
 let server,browser;
 try{
  await client.connect();
  const env={...process.env,MONGODB_URI:replica.getUri(),MONGODB_DB:'portal_test',ADMIN_EMAIL:admin,ADMIN_PASSWORD_HASH:await bcrypt.hash(password,4),SESSION_SECRET:'a-disposable-session-secret-for-tests',PORT:'4318',NODE_ENV:'test'};
  for(const key of Object.keys(env))if(key.startsWith('GOOGLE_CALENDAR_'))delete env[key];
- server=spawn(process.execPath,['server.js'],{env,stdio:['ignore','pipe','inherit']});
+ Object.assign(env,{
+  GOOGLE_CALENDAR_CLIENT_ID:'test-client',GOOGLE_CALENDAR_CLIENT_SECRET:'test-secret',
+  GOOGLE_CALENDAR_TOKEN_KEY:'ab'.repeat(32),GOOGLE_CALENDAR_REDIRECT_URI:base+'/portal-api/manage/google/callback',
+  PORTAL_TEST_BUSY_START:busyStart.toUTC().toISO(),PORTAL_TEST_BUSY_END:busyEnd.toUTC().toISO()
+ });
+ server=spawn(process.execPath,['--import','./scripts/fixtures/google-calendar.mjs','server.js'],{env,stdio:['ignore','pipe','inherit']});
  await Promise.race([once(server.stdout,'data'),once(server,'exit').then(()=>{throw Error('Test server exited');})]);
  browser=await chromium.launch();
  const owner=await browser.newContext(),first=await browser.newContext(),second=await browser.newContext();
@@ -62,8 +70,6 @@ try{
  assert.equal((await get(first,'/portal-api/home')).account.childNotes[own.children[0]._id],'Afternoon nap');
  assert.equal((await first.request.get(base+'/api/expenses')).status(),401);
  assert.equal((await first.request.get(base+'/portal-api/manage')).status(),401);
- const start=DateTime.now().setZone('Australia/Melbourne').plus({days:5}).startOf('day').plus({hours:10});
- const format=t=>t.toFormat("yyyy-MM-dd'T'HH:mm");
  const slot={start:format(start),end:format(start.plus({hours:2})),standard:'25.50',short:'50',noticeHours:48};
  await manage('slots',slot);await manage('slots',slot,400);
  await page.reload();await page.getByRole('button',{name:'Request booking'}).click();
@@ -83,6 +89,47 @@ try{
  assert.ok((await get(owner,'/portal-api/manage')).rows.some(row=>row._id===String(overdue)));
  await manage('action',{id:String(overdue),action:'paid'});
  assert.equal((await db.collection('bookingSlots').findOne({_id:overdue})).status,'confirmed');
+ const google='/portal-api/manage/google';
+ const carer=await owner.newPage();
+ await carer.goto(base+'/portal.html');
+ await carer.getByRole('button',{name:'Connect Google Calendar',exact:true}).waitFor();
+ await post(first,google+'/connect',{},own.csrf,401);
+ await post(owner,google+'/connect',{},'',403);
+ assert.equal((await first.request.get(base+google)).status(),401);
+ const authorization=new URL((await manage('google/connect',{})).url);
+ assert.equal(authorization.origin,'https://accounts.google.com');
+ assert.equal(authorization.searchParams.get('access_type'),'offline');
+ const callback=new URL(base+google+'/callback');
+ callback.search=new URLSearchParams({state:authorization.searchParams.get('state'),code:authorization.searchParams.get('code_challenge')});
+ assert.equal((await first.request.get(callback.href)).status(),401);
+ const outcome=await owner.request.get(callback.href,{maxRedirects:0});
+ assert.equal(outcome.headers().location,'/portal.html?calendar=connected');
+ assert.equal((await owner.request.get(callback.href,{maxRedirects:0})).headers().location,'/portal.html?calendar=failed');
+ const dbConnection=await db.collection('googleCalendarConnections').findOne({_id:'carer'});
+ assert.ok(dbConnection.token.ciphertext);
+ assert.ok(!JSON.stringify(dbConnection).includes('fake-refresh'));
+ await carer.reload();
+ await carer.getByRole('button',{name:'Choose calendars'}).click();
+ await carer.getByRole('checkbox',{name:'Personal test calendar'}).check();
+ await carer.getByRole('button',{name:'Save calendar selection'}).click();
+ await carer.getByText('Google connected. Checking busy times on Primary test calendar, Personal test calendar.').waitFor();
+ await carer.getByRole('button',{name:'Test connection'}).click();
+ await carer.getByText(/Google Calendar verified/).waitFor();
+ await manage('slots',{...slot,start:format(busyStart),end:format(busyEnd)});
+ const blocked=await db.collection('bookingSlots').findOne({start:busyStart.toJSDate()});
+ const filtered=await get(second,'/portal-api/home');
+ assert.ok(!filtered.open.some(s=>s._id===String(blocked._id)));
+ assert.ok(!JSON.stringify(filtered).includes('Personal test calendar'));
+ assert.ok(!JSON.stringify(filtered).includes(booking.reference));
+ await post(second,'/portal-api/request',{id:String(blocked._id),deposit:2550},otherSession.csrf,400);
+ await manage('slots',{...slot,start:format(busyStart.plus({days:1})),end:format(busyEnd.plus({days:1}))});
+ const stale=await db.collection('bookingSlots').findOne({start:busyStart.plus({days:1}).toJSDate()});
+ assert.ok((await get(second,'/portal-api/home')).calendarError);
+ await post(second,'/portal-api/request',{id:String(stale._id),deposit:2550},otherSession.csrf,503);
+ await manage('google/disconnect',{});
+ assert.equal((await get(owner,google)).mode,'manual');
+ assert.ok((await get(second,'/portal-api/home')).open.some(s=>s._id===String(blocked._id)));
+ console.log('Google Calendar integration passed with a simulated provider: session-bound consent, encrypted storage, selection, privacy, busy-time checks, provider outage and disconnect.');
  console.log('Portal integration passed: invitations, onboarding, weekly expense privacy, owner isolation, callback, deposit tiers, transfer confirmation and concurrent requests.');
 }finally{
  await browser?.close();if(server&&server.exitCode===null){const stopped=once(server,'exit');server.kill();await stopped;}

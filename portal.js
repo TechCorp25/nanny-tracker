@@ -3,6 +3,7 @@ import rateLimit from 'express-rate-limit';
 import {ObjectId} from 'mongodb';
 import {randomBytes,createHash} from 'node:crypto';
 import {DateTime} from 'luxon';
+import {createGoogleCalendar, registerGoogleCalendarRoutes} from './google-calendar.js';
 
 const zone='Australia/Melbourne';
 const invalid=message=>{throw Object.assign(new Error(message),{status:400});};
@@ -22,39 +23,30 @@ function instant(value){
 }
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const deposit=(slot,now)=>slot.start-now<slot.noticeHours*3600000?slot.shortCents:slot.standardCents;
-// Ask only for busy intervals. Event titles and attendees never enter portal responses.
-async function availableSlots(slots){
- const {GOOGLE_CALENDAR_REFRESH_TOKEN:refresh,GOOGLE_CALENDAR_CLIENT_ID:id,GOOGLE_CALENDAR_CLIENT_SECRET:secret}=process.env;
- if(!slots.length||!(refresh||id||secret))return slots;
- if(!refresh||!id||!secret)invalid('Calendar connection needs attention. Contact your carer.');
- const token=await fetch('https://oauth2.googleapis.com/token',{method:'POST',signal:AbortSignal.timeout(8000),
-  body:new URLSearchParams({client_id:id,client_secret:secret,refresh_token:refresh,grant_type:'refresh_token'})});
- if(!token.ok)invalid('Google Calendar is unavailable. Try again later.');
- const {access_token}=await token.json(),calendar=process.env.GOOGLE_CALENDAR_ID||'primary';
- const response=await fetch('https://www.googleapis.com/calendar/v3/freeBusy',{method:'POST',signal:AbortSignal.timeout(8000),
-  headers:{Authorization:'Bearer '+access_token,'Content-Type':'application/json'},
-  body:JSON.stringify({timeMin:slots[0].start.toISOString(),timeMax:slots.at(-1).end.toISOString(),items:[{id:calendar}]})});
- if(!response.ok)invalid('Google Calendar is unavailable. Try again later.');
- const result=(await response.json()).calendars?.[calendar];
- if(!Array.isArray(result?.busy)||result.errors?.length)invalid('Google Calendar availability could not be verified.');
- return slots.filter(slot=>!result.busy.some(period=>new Date(period.start)<slot.end&&new Date(period.end)>slot.start));
-}
 export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  const accounts=db.collection('clientAccounts'),slots=db.collection('bookingSlots'),invites=db.collection('clientInvites'),families=db.collection('families');
  await accounts.createIndex({familyId:1},{unique:true});
  await slots.createIndex({reference:1},{unique:true,sparse:true});
  await invites.createIndex({expires:1},{expireAfterSeconds:0});
+ const google=await createGoogleCalendar(db);
  const config=db.collection('bookingConfig');
  await config.updateOne({_id:'calendar'},{$setOnInsert:{revision:0}},{upsert:true});
  const clientOnly=(req,res,next)=>req.session.user==='client'?next():res.status(401).json({error:'Family sign-in required.'});
  const endpoint=fn=>wrap(async(req,res)=>{try{await fn(req,res);}catch(e){
-  if(e.status===400)return res.status(400).json({error:e.message});
+  if(e.status===400||e.status===503)return res.status(e.status).json({error:e.message});
   if(e.code===11000)return res.status(409).json({error:'Details already in use. Ask your carer for access.'});
   throw e;
  }});
  const limit=rateLimit({windowMs:900000,limit:20});
  const familyId=req=>new ObjectId(req.session.familyId);
  const familyData=(body)=>({phone:field(body.phone,'callback number',60),emergency:field(body.emergency,'emergency contact and phone number',200)});
+ async function checkAvailability(slot){
+  let open;
+  try{open=await google.availableSlots([slot]);}catch{
+   throw Object.assign(new Error('Availability could not be verified. Please try again shortly.'),{status:503});
+  }
+  if(!open.length)invalid('This time conflicts with a calendar event and is no longer available.');
+ }
  async function signIn(req,res,id){
   await new Promise((ok,no)=>req.session.regenerate(e=>e?no(e):ok()));
   Object.assign(req.session,{user:'client',familyId:String(id),csrf:randomBytes(24).toString('hex')});
@@ -96,7 +88,7 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
    db.collection('expenses').find({familyId:fid,purchaseDate:{$gte:week.toISODate(),$lt:week.plus({weeks:1}).toISODate()}},{projection:{purchaseDate:1,description:1,amountCents:1,expenseType:1}}).sort({purchaseDate:1}).toArray(),
    slots.find({familyId:fid,end:{$gt:now}}).sort({start:1}).toArray(),slots.find({status:'available',start:{$gt:now}}).sort({start:1}).toArray()]);
   let available=[],calendarError;
-  try{available=await availableSlots(open);}catch{calendarError="Availability could not be verified. Please check back shortly.";}
+  try{available=await google.availableSlots(open);}catch{calendarError="Availability could not be verified. Please check back shortly.";}
   res.json({calendarError,csrf:req.session.csrf,family,account,children,expenses,week:week.toISODate(),bookings,open:available.map(s=>({_id:s._id,start:s.start,end:s.end,deposit:deposit(s,now)}))});
  }));
  app.post('/portal-api/child',clientOnly,csrf,endpoint(async(req,res)=>{
@@ -107,12 +99,15 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  }));
  app.post('/portal-api/profile',clientOnly,csrf,endpoint(async(req,res)=>{await accounts.updateOne({familyId:familyId(req)},{$set:familyData(req.body)});res.json({ok:true});}));
  app.post('/portal-api/request',clientOnly,csrf,endpoint(async(req,res)=>{
-  const fid=familyId(req);
+  const fid=familyId(req),_id=slotId(req.body.id);
+  const candidate=await slots.findOne({_id,status:'available',start:{$gt:new Date()}});
+  if(!candidate)invalid('This time is no longer available.');
+  await checkAvailability(candidate);
   await client.withSession(session=>session.withTransaction(async()=>{
    const now=new Date(),account=await accounts.findOneAndUpdate({familyId:fid},{$inc:{requestCount:1}},{session,returnDocument:'after'});
    if(!account.approved&&await slots.findOne({familyId:fid,status:'callback',end:{$gt:now}},{session}))invalid('Your first booking is awaiting a callback.');
-   const slot=await slots.findOne({_id:slotId(req.body.id),status:'available',start:{$gt:now}},{session});
-   if(!slot||!(await availableSlots([slot])).length)invalid('This time is no longer available.');
+   const slot=await slots.findOne({_id,status:'available',start:{$gt:now}},{session});
+   if(!slot)invalid('This time is no longer available.');
    const cents=deposit(slot,now);
    if(req.body.deposit!==cents)invalid('The deposit changed. Refresh the calendar before booking.');
    await slots.updateOne({_id:slot._id},{$set:{status:account.approved?'deposit':'callback',familyId:fid,reference:'NT'+randomBytes(6).toString('hex').toUpperCase(),deposit:cents}},{session});
@@ -121,6 +116,7 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  }));
  function slotId(value){if(typeof value!=='string'||!ObjectId.isValid(value))invalid('Invalid selection.');return new ObjectId(value);}
  app.use('/portal-api/manage',auth);
+ registerGoogleCalendarRoutes(app,{google,csrf,wrap});
  app.get('/portal-api/manage',endpoint(async(req,res)=>{
   const rows=await slots.find({$or:[{end:{$gt:new Date()}},{status:'deposit'}]}).sort({start:1}).toArray();
   const children=await db.collection('children').find({removed:{$ne:true}},{projection:{familyId:1,name:1}}).toArray();
@@ -150,11 +146,17 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  }));
  app.post('/portal-api/manage/action',csrf,endpoint(async(req,res)=>{
   const _id=slotId(req.body.id),action=req.body.action;
+  let pending;
+  if(action==='approve'){
+   pending=await slots.findOne({_id,status:'callback',start:{$gt:new Date()}});
+   if(!pending)invalid('This action is no longer available.');
+   await checkAvailability(pending);
+  }
   await client.withSession(session=>session.withTransaction(async()=>{
    const row=await slots.findOne({_id},{session});
    if(!row||(row.start<=new Date()&&action!=='paid'))invalid('Refresh the calendar.');
    if(action==='withdraw'&&row.status==='available')await slots.deleteOne({_id},{session});
-   else if(action==='approve'&&row.status==='callback'){
+   else if(action==='approve'&&row.status==='callback'&&row.reference===pending.reference){
     await accounts.updateOne({familyId:row.familyId},{$set:{approved:true}},{session});
     await slots.updateOne({_id},{$set:{status:'deposit'}},{session});
    }else if(action==='paid'&&row.status==='deposit')await slots.updateOne({_id},{$set:{status:'confirmed'}},{session});
