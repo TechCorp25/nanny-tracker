@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
 const actualFetch = globalThis.fetch;
+const events = new Map();
 const calendars = [
   {id: 'test-primary', summary: 'Primary test calendar', primary: true},
   {id: 'test-personal', summary: 'Personal test calendar'},
@@ -24,6 +25,27 @@ globalThis.fetch = async (url, options) => {
     if (request.pathname.endsWith('/calendarList')) {
       if (request.searchParams.get('pageToken') === 'next') return Response.json({items: calendars.slice(1)});
       return Response.json({items: calendars.slice(0, 1), nextPageToken: 'next'});
+    }
+    if (request.pathname === '/calendar/v3/calendars') {
+      const calendar = JSON.parse(options.body);
+      assert.equal(calendar.summary, 'Care Ledger Bookings');
+      const created = {...calendar, id:'test-bookings'};
+      calendars.push(created);
+      return Response.json(created);
+    }
+    const eventPath = '/calendar/v3/calendars/test-bookings/events';
+    if (request.pathname === eventPath) {
+      const event = JSON.parse(options.body);
+      assert.equal(event.summary, 'Care booking');
+      assert.equal(event.visibility, 'private');
+      assert.deepEqual(Object.keys(event).sort(), ['end','id','start','summary','visibility']);
+      assert.ok(!events.has(event.id), 'a synced booking must not be inserted twice');
+      events.set(event.id, event);
+      return Response.json(event);
+    }
+    if (request.pathname.startsWith(eventPath+'/')) {
+      const event = events.get(request.pathname.slice(eventPath.length+1));
+      return event ? Response.json(event) : Response.json({}, {status:404});
     }
     assert.equal(request.pathname, '/calendar/v3/freeBusy');
     const {items, timeMin, timeMax} = JSON.parse(options.body);

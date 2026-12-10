@@ -120,3 +120,15 @@ summary{min-height:44px}footer{color:#584e5e}.tablewrap td a{display:inline-flex
 #google-selection fieldset { min-width: 0; margin: 1rem 0; border: 1px solid var(--border); border-radius: 8px; }
 #google-calendars label { display: flex; align-items: center; gap: .65rem; min-height: 44px; margin: 0; overflow-wrap: anywhere; }
 #google-calendars input { flex: 0 0 auto; width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--primary); }
+
+.booking-week, .booking-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.booking-week { justify-content: space-between; margin-bottom: 1rem; }
+.booking-week p { flex: 1; min-width: 9ch; margin: 0; text-align: center; font-weight: 600; }
+.booking-list > section + section { margin-top: 1rem; }
+.booking-list article, #requests article { padding: .75rem 1rem; border: 1px solid var(--border); border-radius: 8px; margin: .5rem 0; }
+.booking-list h4, #requests h4 { margin: 0; }
+.booking-list article p, #requests article p { margin: .4rem 0; }
+.weekly-days { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: 0 0 1rem; border: 1px solid var(--border); border-radius: 8px; }
+.weekly-days label { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; margin: 0; }
+.weekly-days input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--primary); }
+.booking-actions { margin-top: 1rem; }

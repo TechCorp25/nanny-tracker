@@ -30,7 +30,7 @@
   </section>
  </div>
 </section>
-<section id="client" hidden><button id="signout" class="secondary small">Sign out</button><div class="card"><h2>Booking calendar</h2><p>Choose an available session. All times are Melbourne time and deposits are in Australian dollars.</p><label>Filter by date<input id="calendar-day" type="date"></label><div id="calendar"></div></div><div class="card"><h2>Your bookings and agreement</h2><div id="bookings"></div><p id="agreement"></p></div>
+<section id="client" hidden><button id="signout" class="secondary small">Sign out</button><div class="card"><h2>Booking calendar</h2><p>Choose an available session. All times are Melbourne time and deposits are in Australian dollars.</p><div id="family-week" class="booking-week"></div><div id="calendar" class="booking-list"></div></div><div class="card"><h2>Your bookings and agreement</h2><div id="bookings"></div><p id="agreement"></p></div>
 <div class="card"><h2>Weekly expenses</h2><label>Week containing<input id="week" type="date"></label><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead><tbody id="expenses"></tbody></table><p id="total"></p></div>
 <div class="card"><h2>Family and child profiles</h2><div id="children"></div><form id="profile"><label>Callback number<input name="phone" required></label><label>Emergency contact name and number<input name="emergency" required></label><button>Save contacts</button></form></div></section>
 <section id="owner" hidden>
@@ -43,8 +43,40 @@
   <button type="submit">Save calendar selection</button>
  </form>
 </div>
-<div class="card"><h2>Publish an available session</h2><form id="slot"><label>Start in Melbourne<input name="start" type="datetime-local" required></label><label>End in Melbourne<input name="end" type="datetime-local" required></label><label>Standard deposit (AUD)<input name="standard" type="number" step=".01" min=".01" required></label><label>Short-notice threshold (hours)<input name="noticeHours" type="number" min="1" required></label><label>Deposit below that notice (AUD)<input name="short" type="number" min=".01" step=".01" required></label><button>Publish session</button></form></div>
-<div class="card"><h2>Calendar and booking requests</h2><div id="requests"></div></div>
+<div class="card">
+ <h2>Availability calendar</h2>
+ <div id="carer-week" class="booking-week"></div>
+ <div id="carer-calendar" class="booking-list"></div>
+</div>
+<div class="card">
+ <h2>Weekly availability</h2>
+ <p>Publish repeating sessions for the next six weeks. Times are in Melbourne. Existing requests and confirmed bookings stay on the calendar when hours change.</p>
+ <form id="weekly-availability">
+  <fieldset class="weekly-days">
+   <legend>Working days</legend>
+   <label><input type="checkbox" name="days" value="1"> Monday</label>
+   <label><input type="checkbox" name="days" value="2"> Tuesday</label>
+   <label><input type="checkbox" name="days" value="3"> Wednesday</label>
+   <label><input type="checkbox" name="days" value="4"> Thursday</label>
+   <label><input type="checkbox" name="days" value="5"> Friday</label>
+   <label><input type="checkbox" name="days" value="6"> Saturday</label>
+   <label><input type="checkbox" name="days" value="7"> Sunday</label>
+  </fieldset>
+  <div class="form-grid">
+   <label>Working hours start<input type="time" name="start" required></label>
+   <label>Working hours end<input type="time" name="end" required></label>
+   <label>Session length in minutes<input type="number" name="duration" min="30" required></label>
+   <label>Standard deposit (AUD)<input type="number" name="standard" min=".01" step=".01" required></label>
+   <label>Short-notice threshold (hours)<input type="number" name="noticeHours" min="1" max="8760" required></label>
+   <label>Short-notice deposit (AUD)<input type="number" name="short" min=".01" step=".01" required></label>
+   <label>Time off starts<input type="date" name="offFrom"></label>
+   <label>Time off through<input type="date" name="offThrough"></label>
+  </div>
+  <div class="booking-actions"><button type="submit">Save weekly availability</button><button type="button" class="secondary" id="clear-weekly">Stop recurring sessions</button></div>
+ </form>
+</div>
+<div class="card"><h2>Publish a one-off session</h2><form id="slot"><label>Start in Melbourne<input name="start" type="datetime-local" required></label><label>End in Melbourne<input name="end" type="datetime-local" required></label><label>Standard deposit (AUD)<input name="standard" type="number" step=".01" min=".01" required></label><label>Short-notice threshold (hours)<input name="noticeHours" type="number" min="1" required></label><label>Deposit below that notice (AUD)<input name="short" type="number" min=".01" step=".01" required></label><button>Publish session</button></form></div>
+<div class="card"><h2>Booking requests and deposits</h2><div id="requests"></div></div>
 <div class="card"><h2>Existing family access</h2><form id="invite"><label>Family<select name="id" required></select></label><button>Create invitation</button></form><p id="token"></p></div>
 <div class="card"><h2>Current agreement</h2><form id="terms"><label>Family<select name="id" required></select></label><div id="family-details"></div><label>Agreement text<textarea name="agreement" maxlength="3000" required></textarea></label><button>Save agreement</button></form></div></section>
 </main></body></html>
