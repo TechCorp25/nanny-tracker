@@ -1,0 +1,49 @@
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .9fr);
+  margin: clamp(1rem, 6vh, 4rem) auto;
+  max-width: 960px;
+  overflow: hidden;
+  border: 1px solid #e1d5e5;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 20px 56px #3c193618;
+}
+
+.entry[hidden] { display: none; }
+
+.entry-intro, .entry-content { padding: clamp(1.5rem, 5vw, 3.75rem); }
+.entry-intro {
+  background: radial-gradient(ellipse at 0 100%, #704272 0%, transparent 72%), #302036;
+  color: #f2e7f1;
+}
+.entry-intro h1 {
+  max-width: 12ch;
+  margin: 0;
+  font: 600 clamp(2rem, 4vw, 3.6rem)/1.08 Georgia, serif;
+  letter-spacing: -.04em;
+  color: #fff;
+}
+.entry-intro p { max-width: 32ch; margin: 1rem 0; }
+.entry-intro ul { margin: 2rem 0 0; padding: 0; list-style: none; }
+.entry-intro li { margin-top: .65rem; }
+.entry-intro li::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin-right: .75rem; border-radius: 50%; background: #e8b6de; vertical-align: .14em; }
+
+.entry-nav { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; margin-bottom: 1.6rem; border-bottom: 1px solid #e1d5e5; }
+.entry-nav a { display: inline-flex; align-items: center; min-height: 44px; color: #584e5e; border-bottom: 2px solid transparent; text-decoration: none; }
+.entry-nav a[aria-current="page"] { border-color: var(--primary); color: var(--primary); font-weight: 700; }
+.entry-nav a:hover { text-decoration: underline; }
+.entry-content h2 { font-size: clamp(1.35rem, 2.4vw, 1.85rem); line-height: 1.2; }
+.entry-content form > button { width: 100%; margin-top: 1.3rem; }
+.entry-switch { margin: 1rem 0 0; color: #584e5e; }
+.entry-link, .entry-link:hover { padding: 0 .15rem; border: 0; background: transparent; color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+.entry-notice:empty { display: none; }
+.entry-notice:not(:empty) { max-width: 960px; margin: 1rem auto; padding: .75rem 1rem; border-radius: 8px; background: #f2e7f4; color: #482148; }
+#carer-dashboard { color: white; }
+
+@media (max-width: 680px) {
+  .entry { grid-template-columns: minmax(0, 1fr); border-radius: 16px; }
+  .entry-intro h1 { max-width: 22ch; }
+  .entry-intro p { margin-bottom: 0; }
+  .entry-intro ul { display: none; }
+}

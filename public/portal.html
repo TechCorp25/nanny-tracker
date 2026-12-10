@@ -1,10 +1,35 @@
-<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family portal · Care Ledger</title><link rel="stylesheet" href="/style.css"><script defer src="/portal.js"></script></head><body>
-<header class="top"><div class="brand"><span class="brand-icon">CL</span><strong>Care Ledger</strong></div><a href="/">Carer dashboard</a></header><main>
-<h1 id="title">Family portal</h1><p id="notice" role="status" aria-live="polite"></p>
-<section id="guest" hidden><div class="card"><h2>Client sign in</h2><form id="login"><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form></div>
-<div class="card"><h2>Set up your family portal</h2><p>Existing families can use an invitation from their carer. For new families, the carer calls before the first deposit is due.</p>
+<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family portal · Care Ledger</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/entry.css"><script defer src="/portal.js"></script></head><body>
+<header class="top"><div class="brand"><span class="brand-icon">CL</span><strong>Care Ledger</strong></div><a id="carer-dashboard" href="/carer.html" hidden>Carer dashboard</a></header><main>
+<h1 id="title" hidden>Family portal</h1><p id="notice" class="entry-notice" role="status" aria-live="polite"></p>
+<section id="guest" class="entry" hidden>
+ <div class="entry-intro">
+  <h1>Your family’s care, in one place.</h1>
+  <p>Book care, track expenses and keep your family’s details up to date.</p>
+  <ul><li>Upcoming bookings</li><li>Weekly expenses</li><li>Family and child profiles</li></ul>
+ </div>
+ <div class="entry-content">
+  <nav class="entry-nav" aria-label="Account access">
+   <a href="/" aria-current="page">Family access</a>
+   <a href="/carer.html">Carer access</a>
+  </nav>
+  <section id="login-view" aria-labelledby="login-heading">
+   <h2 id="login-heading" tabindex="-1">Sign in to your family portal</h2>
+   <form id="login">
+    <label>Email<input name="email" type="email" autocomplete="username" required></label>
+    <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+   </form>
+   <p class="entry-switch">New to Care Ledger? <button type="button" class="entry-link" id="show-register">Create an account</button></p>
+  </section>
+  <section id="register-view" hidden aria-labelledby="register-heading">
+   <h2 id="register-heading" tabindex="-1">Create your family account</h2>
+   <p>Use your carer’s invitation if you have one.</p>
 <form id="register"><label>Existing family invitation (if supplied)<input name="invite" autocomplete="off"></label><div id="new-family"><label>Family name<input name="name" maxlength="100"></label><label>Child’s name<input name="child" maxlength="100"></label></div>
-<label>Callback number<input name="phone" type="tel" required></label><label>Emergency contact name and number<input name="emergency" required></label><label>Email<input name="email" type="email" required></label><label>Create password (12 characters minimum)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button>Create account</button></form></div></section>
+<label>Callback number<input name="phone" type="tel" required></label><label>Emergency contact name and number<input name="emergency" required></label><label>Email<input name="email" type="email" required></label><label>Create password (12 characters minimum)<input name="password" type="password" minlength="12" autocomplete="new-password" required></label><button>Create account</button></form>
+   <p class="entry-switch">Already have an account? <button type="button" class="entry-link" id="show-login">Sign in</button></p>
+  </section>
+ </div>
+</section>
 <section id="client" hidden><button id="signout" class="secondary small">Sign out</button><div class="card"><h2>Booking calendar</h2><p>Choose an available session. All times are Melbourne time and deposits are in Australian dollars.</p><label>Filter by date<input id="calendar-day" type="date"></label><div id="calendar"></div></div><div class="card"><h2>Your bookings and agreement</h2><div id="bookings"></div><p id="agreement"></p></div>
 <div class="card"><h2>Weekly expenses</h2><label>Week containing<input id="week" type="date"></label><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead><tbody id="expenses"></tbody></table><p id="total"></p></div>
 <div class="card"><h2>Family and child profiles</h2><div id="children"></div><form id="profile"><label>Callback number<input name="phone" required></label><label>Emergency contact name and number<input name="emergency" required></label><button>Save contacts</button></form></div></section>

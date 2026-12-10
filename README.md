@@ -48,7 +48,7 @@ Run `npm ci && npm test`. For browser and database integration checks, run `npx 
 
 ## Family portal and booking calendar
 
-Open **Family portal and bookings** from the sign-in page. Signed-in carers use **Manage client access and booking calendar** on Overview. Existing families redeem a private, single-use invitation from the carer (valid for 24 hours). New families create an account with a child profile, callback number and emergency contact. Each account sees only its linked family's weekly expenses, child notes, bookings and current agreement.
+The home page opens the family sign-in. Carers use the **Carer access** tab. Signed-in carers use **Manage client access and booking calendar** on Overview. Existing families redeem a private, single-use invitation from the carer (valid for 24 hours). New families create an account with a child profile, callback number and emergency contact. Each account sees only its linked family's weekly expenses, child notes, bookings and current agreement.
 
 Publish each bookable session with Melbourne start/end times, two AUD deposit amounts and a notice threshold in hours. Notice strictly below the threshold uses the short-notice amount. Requests reserve the entire session and snapshot the deposit. A new family's first request requires a successful callback before payment instructions appear. Share bank details privately and reconcile transfers using the booking reference. Mark the deposit received to confirm the booking. Declining a pending request reopens the session.
 

@@ -8,7 +8,22 @@ async function api(path,data){
  const response=await fetch('/portal-api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data)}:{});
  const result=await response.json();if(!response.ok)throw Error(result.error||'Request failed.');return result;
 }
-function show(id){for(const section of ['guest','client','owner'])el(section).hidden=section!==id;}
+function show(id){
+ for(const section of ['guest','client','owner'])el(section).hidden=section!==id;
+ const notice=el('notice');
+ if(id==='guest')el('login-view').before(notice);
+ else el('title').after(notice);
+ el('title').hidden=id==='guest';
+ el('carer-dashboard').hidden=id!=='owner';
+}
+function showRegistration(register,focus=false){
+ el('login-view').hidden=register;
+ el('register-view').hidden=!register;
+ el('notice').textContent='';
+ if(focus)el(register?'register-heading':'login-heading').focus();
+}
+el('show-register').onclick=()=>showRegistration(true,true);
+el('show-login').onclick=()=>showRegistration(false,true);
 function node(tag,parent,text){const item=document.createElement(tag);item.textContent=text||'';parent.append(item);return item;}
 function action(parent,label,fn){const button=node('button',parent,label);button.type='button';button.className='secondary small';button.onclick=async()=>{button.disabled=true;try{await fn();}catch(e){el('notice').textContent=e.message;}finally{button.disabled=false;}};}
 function list(id,rows,render,empty){const box=el(id);box.replaceChildren();if(!rows.length)node('p',box,empty);for(const row of rows)render(node('article',box),row);}
@@ -53,14 +68,20 @@ form('terms','manage/agreement',async()=>{await owner();el('notice').textContent
 form('invite','manage/invite',r=>{el('token').textContent='Share privately with this family. Invitation valid for 24 hours: '+location.origin+'/portal.html#invite='+r.token;});
 el('week').onchange=()=>client().catch(e=>el('notice').textContent=e.message);
 el('calendar-day').onchange=el('week').onchange;
-el('signout').onclick=async()=>{try{await api('logout',{});location.replace('/portal.html');}catch(e){el('notice').textContent=e.message;}};
+el('signout').onclick=async()=>{try{await api('logout',{});location.replace('/');}catch(e){el('notice').textContent=e.message;}};
 async function init(){
  const registration=el('register'),invite=registration.elements.invite;
  invite.value=new URLSearchParams(location.hash.slice(1)).get('invite')||'';
- if(invite.value)history.replaceState(null,'',location.pathname);
+ if(invite.value){
+  showRegistration(true);
+  history.replaceState(null,'',location.pathname);
+ }
  invite.oninput=()=>{el('new-family').hidden=Boolean(invite.value);for(const key of ['name','child'])registration.elements[key].required=!invite.value;};invite.oninput();
  const session=await (await fetch('/api/session')).json();
- if(session.authenticated)return owner();
+ if(session.authenticated){
+  if(location.pathname==='/'){location.replace('/carer.html'+location.hash);return;}
+  return owner();
+ }
  await client().catch(error=>{if(error.message==='Family sign-in required.')show('guest');else throw error;});
 }
 init().catch(e=>el('notice').textContent=e.message);

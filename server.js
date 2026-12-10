@@ -175,6 +175,7 @@ app.get('/api/export/:type.csv',wrap(async(req,res)=>{
  res.send('\ufeff'+[headers,...rows].map(r=>r.map(csvEscape).join(',')).join('\r\n'));
 }));
 app.use('/api',(req,res)=>fail(res,'Not found.',404));
-app.use(express.static(join(dirname(fileURLToPath(import.meta.url)),'public')));
+app.get('/index.html',(req,res)=>res.redirect('/'));
+app.use(express.static(join(dirname(fileURLToPath(import.meta.url)),'public'),{index:'portal.html'}));
 app.use((err,req,res,next)=>{console.error('Request failed:',err?.name||'error');if(err instanceof multer.MulterError)return fail(res,'Upload exceeds size limit or is invalid.');return fail(res,'Request failed.',500);});
 app.listen(Number(process.env.PORT||10000),'0.0.0.0',()=>console.log('Nanny tracker listening'));

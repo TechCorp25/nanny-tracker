@@ -25,6 +25,10 @@ try{
    const context=await browser.newContext({viewport:{width:375,height:812},deviceScaleFactor:3,isMobile:true,hasTouch:true});
    const page=await context.newPage();page.setDefaultTimeout(12000);console.log(engine+': signed-in workflow starting');page.on('pageerror',e=>errors.push(engine+': '+e.message));
    await page.goto('http://127.0.0.1:4317');
+   await expect(page.getByRole('heading',{name:'Sign in to your family portal'})).toBeVisible();
+   await expect(page.locator('#login-form')).toHaveCount(0);
+   await page.getByRole('link',{name:'Carer access'}).click();
+   await expect(page.getByRole('heading',{name:'Carer sign-in'})).toBeVisible();
    await page.locator('[name=email]').fill('test@example.com');await page.locator('[name=password]').fill('incorrect-password');await page.locator('#login-form button').click();await expect(page.locator('#message')).toHaveText('Incorrect credentials.');await expect(page.locator('#login-panel')).toBeVisible();await expect(page.locator('#application')).toBeHidden();await page.locator('[name=password]').fill('local-test-only');await page.locator('#login-form button').click();
    await page.locator('#application').waitFor({state:'visible'});await expect.poll(()=>page.locator('.edit-family').count()).toBe(2);
    const call=(path,data,method='POST')=>page.evaluate(async({path,data,method})=>api(path,{method,data}),{path,data,method});
