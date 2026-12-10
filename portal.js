@@ -122,7 +122,7 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  function slotId(value){if(typeof value!=='string'||!ObjectId.isValid(value))invalid('Invalid selection.');return new ObjectId(value);}
  app.use('/portal-api/manage',auth);
  app.get('/portal-api/manage',endpoint(async(req,res)=>{
-  const rows=await slots.find({end:{$gt:new Date()}}).sort({start:1}).toArray();
+  const rows=await slots.find({$or:[{end:{$gt:new Date()}},{status:'deposit'}]}).sort({start:1}).toArray();
   const children=await db.collection('children').find({removed:{$ne:true}},{projection:{familyId:1,name:1}}).toArray();
   res.json({csrf:req.session.csrf,rows,children,families:await families.find({},{projection:{name:1}}).sort({name:1}).toArray(),accounts:await accounts.find({},{projection:{familyId:1,phone:1,emergency:1,agreement:1,childNotes:1}}).toArray()});
  }));
@@ -152,7 +152,7 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   const _id=slotId(req.body.id),action=req.body.action;
   await client.withSession(session=>session.withTransaction(async()=>{
    const row=await slots.findOne({_id},{session});
-   if(!row||row.start<=new Date())invalid('Refresh the calendar.');
+   if(!row||(row.start<=new Date()&&action!=='paid'))invalid('Refresh the calendar.');
    if(action==='withdraw'&&row.status==='available')await slots.deleteOne({_id},{session});
    else if(action==='approve'&&row.status==='callback'){
     await accounts.updateOne({familyId:row.familyId},{$set:{approved:true}},{session});

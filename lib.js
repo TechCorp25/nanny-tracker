@@ -16,8 +16,8 @@ export function calculateShift({workDate,startTime,endTime,breakMinutes=0,rateCe
  if(!validDate(workDate)||!validTime(startTime)||!validTime(endTime))throw new Error('Invalid shift date or time.');
  if(startTime===endTime)throw new Error('Start and end must differ; split 24-hour shifts.');
  const start=DateTime.fromISO(workDate+'T'+startTime,{zone:TIME_ZONE});
- let end=DateTime.fromISO(workDate+'T'+endTime,{zone:TIME_ZONE});
- if(endTime<startTime)end=end.plus({days:1});
+ const endDate=endTime<startTime?start.plus({days:1}).toISODate():workDate;
+ const end=DateTime.fromISO(endDate+'T'+endTime,{zone:TIME_ZONE});
  if(!start.isValid||!end.isValid||start.toFormat('HH:mm')!==startTime||end.toFormat('HH:mm')!==endTime)throw new Error('Invalid local time, possibly during daylight saving.');
  const total=Math.round(end.diff(start,'minutes').minutes),br=Number(breakMinutes||0);
  if(total<1||total>1440||!Number.isInteger(br)||br<0||br>=total)throw new Error('Shift must be 1–1440 minutes with a smaller nonnegative break.');

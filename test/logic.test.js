@@ -54,3 +54,9 @@ test('generated codes are disambiguated across families',()=>{
  assert.equal(first,'SMITH-123456-v1');
  assert.equal(generateRateId('Smith family','abcdef123456',[...existing,{familyId:'abcdef123456',rateId:first}]),'SMITH-123456-v2');
 });
+
+test('overnight end time uses the actual end date across the Melbourne spring transition',()=>{
+ const shift={workDate:'2026-10-04',startTime:'23:00',endTime:'02:30',rateCents:2400};
+ assert.equal(calculateShift(shift).wageCents,8400);
+ assert.throws(()=>calculateShift({...shift,workDate:'2026-10-03'}),/Invalid local time/);
+});

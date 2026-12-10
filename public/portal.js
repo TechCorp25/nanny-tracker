@@ -57,7 +57,7 @@ async function owner(){
  };terms.elements.id.onchange=loadAgreement;loadAgreement();
  list('requests',data.rows,(box,s)=>{node('h3',box,period(s));node('p',box,[states[s.status],names.get(s.familyId),accounts.get(s.familyId)?.phone,s.reference,s.deposit&&money(s.deposit)].filter(Boolean).join(' · '));
  const actions={available:[['withdraw','Withdraw session']],callback:[['approve','Interview complete · approve deposit'],['release','Decline and reopen']],deposit:[['paid','Confirm transfer received'],['release','Cancel and reopen']],confirmed:[]};
- for(const [key,label] of actions[s.status])action(box,label,async()=>{await api('manage/action',{id:s._id,action:key});await owner();});
+ for(const [key,label] of actions[s.status].filter(([key])=>key==='paid'||new Date(s.start)>new Date()))action(box,label,async()=>{await api('manage/action',{id:s._id,action:key});await owner();});
  },'No upcoming sessions.');
 }
 function form(id,path,done){el(id).onsubmit=async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;el('notice').textContent='';try{const result=await api(path,Object.fromEntries(new FormData(el(id))));await done(result);}catch(e){el('notice').textContent=e.message;}finally{button.disabled=false;}};}
