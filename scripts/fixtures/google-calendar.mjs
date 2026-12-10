@@ -14,8 +14,13 @@ globalThis.fetch = async (url, options) => {
     assert.equal(request.pathname, '/token');
     const body = options.body;
     if (body.get('grant_type') === 'authorization_code') {
-      assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'), body.get('code'));
-      return Response.json({access_token: 'fake-access', expires_in: 3600, refresh_token: 'fake-refresh'});
+      const code = body.get('code');
+      const revoked = code.startsWith('revoked:');
+      assert.equal(createHash('sha256').update(body.get('code_verifier')).digest('base64url'), code.replace(/^revoked:/, ''));
+      return Response.json({access_token: 'fake-access', expires_in: 3600, refresh_token: revoked ? 'revoked-refresh' : 'fake-refresh'});
+    }
+    if (body.get('refresh_token') === 'revoked-refresh') {
+      return Response.json({error: 'invalid_grant'}, {status: 400});
     }
     assert.equal(body.get('refresh_token'), 'fake-refresh');
     return Response.json({access_token: 'fake-access', expires_in: 3600});

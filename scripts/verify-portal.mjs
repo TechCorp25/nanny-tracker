@@ -129,11 +129,11 @@ try{
   start:busyStart.toJSDate(),end:busyEnd.toJSDate(),familyId:fid,status:'deposit',reference:'TEST-GOOGLE',deposit:2500,
  })).insertedId;
  await manage('action',{id:String(syncId),action:'paid'});
- async function waitForSync(state){
+ async function waitForSync(state,id=syncId){
   for(let i=0;i<60;i++){
-   const booking=await db.collection('bookingSlots').findOne({_id:syncId});
+   const booking=await db.collection('bookingSlots').findOne({_id:id});
    assert.equal(booking.status,'confirmed');
-   if(booking.calendarSync?.state===state)return;
+   if(booking.calendarSync?.state===state)return booking.calendarSync;
    await new Promise(resolve=>setTimeout(resolve,100));
   }
   assert.fail('Calendar sync did not reach '+state);
@@ -146,6 +146,31 @@ try{
  await db.collection('bookingSlots').updateOne({_id:syncId},{$set:{'calendarSync.state':'attention'}});
  await manage('calendar-retry',{id:String(syncId)});
  await waitForSync('synced');
+ async function reconnect(revoked=false){
+  const consent=new URL((await manage('google/connect',{})).url);
+  const callback=new URL(base+google+'/callback');
+  callback.search=new URLSearchParams({
+   state:consent.searchParams.get('state'),
+   code:(revoked?'revoked:':'')+consent.searchParams.get('code_challenge'),
+  });
+  assert.equal((await owner.request.get(callback.href,{maxRedirects:0})).headers().location,'/portal.html?calendar=connected');
+ }
+ await reconnect(true);
+ const reconnectId=(await db.collection('bookingSlots').insertOne({
+  start:busyStart.minus({hours:2}).toJSDate(),end:busyStart.toJSDate(),
+  familyId:fid,status:'deposit',reference:'TEST-RECONNECT',deposit:2500,
+ })).insertedId;
+ await manage('action',{id:String(reconnectId),action:'paid'});
+ const reconnectSync=await waitForSync('attention',reconnectId);
+ assert.equal(reconnectSync.attempts,1);
+ assert.match(reconnectSync.error,/Reconnect your Google account/);
+ await carer.reload();
+ await carer.locator('#requests').getByText(/Reconnect your Google account/).waitFor();
+ const familyView=await get(second,'/portal-api/home');
+ assert.equal(familyView.bookings.find(row=>row._id===String(reconnectId)).calendarSync,undefined);
+ await reconnect();
+ await manage('calendar-retry',{id:String(reconnectId)});
+ await waitForSync('synced',reconnectId);
  await manage('slots',{...slot,start:format(busyStart.plus({days:1})),end:format(busyEnd.plus({days:1}))});
  const stale=await db.collection('bookingSlots').findOne({start:busyStart.plus({days:1}).toJSDate()});
  assert.ok((await get(second,'/portal-api/home')).calendarError);

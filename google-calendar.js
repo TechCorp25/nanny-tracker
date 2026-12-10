@@ -70,7 +70,7 @@ export async function createGoogleCalendar(db, env = process.env) {
     const data = await response.json().catch(() => null);
     if (data?.error === 'invalid_grant' || response.status === 401) {
       cachedToken = undefined;
-      throw new CalendarError('Google Calendar access expired. Reconnect your Google account.');
+      throw new CalendarError('Google Calendar access expired. Reconnect your Google account.', 409);
     }
     if (!response.ok || !data) throw new CalendarError('Google Calendar could not complete this request.');
     return data;
@@ -105,7 +105,7 @@ export async function createGoogleCalendar(db, env = process.env) {
     try {
       refreshToken = decrypt(connection.token, config.key);
     } catch {
-      throw new CalendarError('Stored Google Calendar access could not be read. Reconnect your Google account.');
+      throw new CalendarError('Stored Google Calendar access could not be read. Reconnect your Google account.', 409);
     }
     return accessToken(refreshToken, config.clientId, config.clientSecret);
   }
