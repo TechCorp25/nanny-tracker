@@ -73,6 +73,10 @@ try{
      const restore=await call('families/'+fid,null,'GET');
      await call('families/'+fid,{name:restore.name,revision:restore.revision,children:restore.children.map(c=>({id:c._id,name:c.name,status:c._id===String(kid)?'active':'removed'}))},'PATCH');
     }
+    const legacyShift={rateId:String(legacy),serviceType:'Daytime',workDate:'2026-12-01',startTime:'09:00',endTime:'10:00'};
+    const saves=await Promise.allSettled([call('shifts',legacyShift),call('shifts',legacyShift)]);
+    assert.equal(saves.filter(s=>s.status==='fulfilled').length,1);
+    assert.equal(await db.collection('shifts').countDocuments({familyId:fid,workDate:legacyShift.workDate}),1);
     checks.push('Real Mongo transactions: login error visibility, rename, unlinked removal, archive, restore, stale-edit rejection, archived-profile rejection and concurrent archive/shift races; rate and historical earnings remain unchanged.');
    }
    await page.evaluate(()=>load());

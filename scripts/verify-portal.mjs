@@ -60,6 +60,10 @@ try{
  const other=await get(second,'/portal-api/home');assert.equal(other.open[0].deposit,5000);
  const attempt=ctx=>ctx.request.post(base+'/portal-api/request',{data:{id:other.open[0]._id,deposit:5000},headers:{'X-CSRF-Token':ctx===first?own.csrf:other.csrf}});
  assert.deepEqual((await Promise.all([attempt(first),attempt(second)])).map(r=>r.status()).sort(),[200,400]);
+ const overdue=(await db.collection('bookingSlots').insertOne({start:new Date(Date.now()-7200000),end:new Date(Date.now()-3600000),familyId:fid,status:'deposit',reference:'TEST-OVERDUE',deposit:2500})).insertedId;
+ assert.ok((await get(owner,'/portal-api/manage')).rows.some(row=>row._id===String(overdue)));
+ await manage('action',{id:String(overdue),action:'paid'});
+ assert.equal((await db.collection('bookingSlots').findOne({_id:overdue})).status,'confirmed');
  console.log('Portal integration passed: invitations, onboarding, weekly expense privacy, owner isolation, callback, deposit tiers, transfer confirmation and concurrent requests.');
 }finally{
  await browser?.close();if(server&&server.exitCode===null){const stopped=once(server,'exit');server.kill();await stopped;}

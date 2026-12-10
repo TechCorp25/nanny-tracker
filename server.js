@@ -106,9 +106,13 @@ app.post('/api/shifts',csrf,wrap(async(req,res)=>guard(req,res,async()=>{
  if(!SERVICES.includes(serviceType)||!validDate(workDate)||!validTime(startTime)||!validTime(endTime))throw Error('Enter service, date and times.');
  if(workDate<rate.effectiveDate)throw Error('Selected rate was not effective on that date.');
  const result=calculateShift({workDate,startTime,endTime,breakMinutes:req.body.breakMinutes,rateCents:rate.rates[serviceType]});
- const conflict=await db.collection('shifts').findOne({familyId:rate.familyId,startAt:{$lt:result.endAt},endAt:{$gt:result.startAt}});
- if(conflict)throw Error('Shift overlaps an existing entry for this family.');
- await db.collection('shifts').insertOne({familyId:rate.familyId,familyName:rate.familyName,rateId:rate._id,rateCode:rate.rateId,serviceType,workDate,startTime,endTime,breakMinutes:Number(req.body.breakMinutes||0),hourlyRateCents:rate.rates[serviceType],notes:safe(req.body.notes,800),...result,createdAt:new Date()});
+ await client.withSession(session=>session.withTransaction(async()=>{
+  const lock=await db.collection('families').updateOne({_id:rate.familyId},{$inc:{revision:1}},{session});
+  if(!lock.matchedCount)throw Error('Choose a family.');
+  const conflict=await db.collection('shifts').findOne({familyId:rate.familyId,startAt:{$lt:result.endAt},endAt:{$gt:result.startAt}},{session});
+  if(conflict)throw Error('Shift overlaps an existing entry for this family.');
+  await db.collection('shifts').insertOne({familyId:rate.familyId,familyName:rate.familyName,rateId:rate._id,rateCode:rate.rateId,serviceType,workDate,startTime,endTime,breakMinutes:Number(req.body.breakMinutes||0),hourlyRateCents:rate.rates[serviceType],notes:safe(req.body.notes,800),...result,createdAt:new Date()},{session});
+ }));
  res.status(201).json({ok:true,wageCents:result.wageCents});
 })));
 app.delete('/api/shifts/:id',csrf,wrap(async(req,res)=>{
