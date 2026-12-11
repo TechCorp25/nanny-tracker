@@ -30,27 +30,19 @@
   </section>
  </div>
 </section>
-<section id="client" hidden><button id="signout" class="secondary small">Sign out</button><div class="card"><h2>Booking calendar</h2><p>Choose an available session. All times are Melbourne time and deposits are in Australian dollars.</p><div id="family-week" class="booking-week"></div><div id="calendar" class="booking-list"></div></div><div class="card"><h2>Your bookings and agreement</h2><div id="bookings"></div><p id="agreement"></p></div>
+<section id="client" hidden><button id="signout" class="secondary small">Sign out</button><div class="card"><h2>Booking calendar</h2><p>Choose an available date to see times and deposits. All times are Melbourne time.</p><div id="family-week" class="booking-week"></div><div id="calendar" class="booking-list"></div></div><div class="card"><h2>Your bookings and agreement</h2><div id="bookings"></div><p id="agreement"></p></div>
 <div class="card"><h2>Weekly expenses</h2><label>Week containing<input id="week" type="date"></label><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th></tr></thead><tbody id="expenses"></tbody></table><p id="total"></p></div>
 <div class="card"><h2>Family and child profiles</h2><div id="children"></div><form id="profile"><label>Callback number<input name="phone" required></label><label>Emergency contact name and number<input name="emergency" required></label><button>Save contacts</button></form></div></section>
 <section id="owner" hidden>
-<div class="card" aria-labelledby="google-heading">
- <h2 id="google-heading">Google Calendar</h2>
- <p id="google-status" role="status" aria-live="polite">Checking calendar connection…</p>
- <div id="google-actions"></div>
- <form id="google-selection" hidden>
-  <fieldset><legend>Calendars to check for busy times</legend><div id="google-calendars"></div></fieldset>
-  <button type="submit">Save calendar selection</button>
- </form>
-</div>
 <div class="card">
  <h2>Availability calendar</h2>
  <div id="carer-week" class="booking-week"></div>
  <div id="carer-calendar" class="booking-list"></div>
 </div>
-<div class="card">
- <h2>Weekly availability</h2>
- <p>Publish repeating sessions for the next six weeks. Times are in Melbourne. Existing requests and confirmed bookings stay on the calendar when hours change.</p>
+<details class="card"><summary>Block a date or time</summary>
+<form id="block-time"><label>Date<input type="date" name="date" required></label><p>Leave both times empty to block the whole day.</p><label>From<input type="time" name="from"></label><label>Until<input type="time" name="to"></label><button>Block time</button></form><div id="blocks"></div></details>
+<details class="card" id="booking-settings"><summary>Regular hours and deposits</summary>
+ <p>Set your hours and deposits once. Available dates update automatically. Times are in Melbourne. Existing requests and confirmed bookings stay on the calendar when hours change.</p>
  <form id="weekly-availability">
   <fieldset class="weekly-days">
    <legend>Working days</legend>
@@ -74,8 +66,16 @@
   </div>
   <div class="booking-actions"><button type="submit">Save weekly availability</button><button type="button" class="secondary" id="clear-weekly">Stop recurring sessions</button></div>
  </form>
+</details>
+<div class="card" aria-labelledby="google-heading">
+ <h2 id="google-heading">Google Calendar</h2>
+ <p id="google-status" role="status" aria-live="polite">Checking calendar connection…</p>
+ <div id="google-actions"></div>
+ <form id="google-selection" hidden>
+  <fieldset><legend>Calendars to check for busy times</legend><div id="google-calendars"></div></fieldset>
+  <button type="submit">Save calendar selection</button>
+ </form>
 </div>
-<div class="card"><h2>Publish a one-off session</h2><form id="slot"><label>Start in Melbourne<input name="start" type="datetime-local" required></label><label>End in Melbourne<input name="end" type="datetime-local" required></label><label>Standard deposit (AUD)<input name="standard" type="number" step=".01" min=".01" required></label><label>Short-notice threshold (hours)<input name="noticeHours" type="number" min="1" required></label><label>Deposit below that notice (AUD)<input name="short" type="number" min=".01" step=".01" required></label><button>Publish session</button></form></div>
 <div class="card"><h2>Booking requests and deposits</h2><div id="requests"></div></div>
 <div class="card"><h2>Existing family access</h2><form id="invite"><label>Family<select name="id" required></select></label><button>Create invitation</button></form><p id="token"></p></div>
 <div class="card"><h2>Current agreement</h2><form id="terms"><label>Family<select name="id" required></select></label><div id="family-details"></div><label>Agreement text<textarea name="agreement" maxlength="3000" required></textarea></label><button>Save agreement</button></form></div></section>

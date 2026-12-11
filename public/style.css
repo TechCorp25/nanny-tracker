@@ -132,3 +132,24 @@ summary{min-height:44px}footer{color:#584e5e}.tablewrap td a{display:inline-flex
 .weekly-days label { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; margin: 0; }
 .weekly-days input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--primary); }
 .booking-actions { margin-top: 1rem; }
+
+.date-grid { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin:1rem 0; }
+.date-grid button { display:grid;justify-items:center;align-content:center;min-width:0;width:100%;padding:.35rem 0;background:white;color:var(--primary);border:1px solid var(--border); }
+.date-grid button[aria-pressed=true] { background:var(--primary);color:white; }
+.date-grid button:disabled { color:#756d77;background:#f6f3f6; }
+#owner,#client,#owner .card,#client .card { min-width:0;max-width:100%;overflow-wrap:anywhere; }
+#owner input,#owner select,#owner textarea { box-sizing:border-box;min-width:0;max-width:100%; }
+#owner summary { cursor:pointer;font-weight:700;padding:.4rem 0; }
+@media(max-width:500px){.booking-week{display:grid;grid-template-columns:1fr 1fr}.booking-week p{grid-column:1/-1;grid-row:1}.booking-week button{min-width:0}.booking-list article{padding:.65rem}}
+.booking-week {display:block;}
+.calendar-controls,.calendar-period {display:flex;align-items:center;gap:.4rem;margin-bottom:.65rem;}
+.calendar-controls button[aria-pressed=true] {background:var(--primary);color:white;}
+.calendar-controls button:last-child {margin-left:auto;}
+.calendar-period h3 {flex:1;text-align:center;margin:0;font-size:1rem;}
+.date-grid>small {text-align:center;}
+.date-grid button {min-height:52px;}
+.date-grid button[aria-current=date] {border:2px solid var(--primary);}
+.date-grid button small {font-size:.65rem;}
+.calendar-hour {display:grid;grid-template-columns:3.3rem minmax(0,1fr);min-height:2.6rem;border-top:1px solid var(--border);padding:.3rem 0;}
+.calendar-hour time {font-size:.85rem;font-variant-numeric:tabular-nums;}
+.calendar-hour article {margin:0;}

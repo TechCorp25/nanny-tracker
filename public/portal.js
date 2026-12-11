@@ -37,39 +37,81 @@ function monday(){
  const day=new Date(melbourneDate.format(new Date())+'T00:00:00Z');
  return moveDay(day,-(day.getUTCDay()+6)%7);
 }
-function groupWeek(navId,listId,rows,render,empty){
- const nav=el(navId),container=el(listId);
- let week=nav.dataset.week ? new Date(nav.dataset.week+'T00:00:00Z') : monday();
- if(!nav.dataset.week && rows.length && melbourneDate.format(new Date(rows[0].start))>dateKey(moveDay(week,6))){
-  const first=new Date(melbourneDate.format(new Date(rows[0].start))+'T00:00:00Z');
-  week=moveDay(first,-(first.getUTCDay()+6)%7);
+const hourFormat=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Australia/Melbourne'});
+const monthFormat=new Intl.DateTimeFormat('en-AU',{month:'long',year:'numeric',timeZone:'UTC'});
+function localMidnight(day){
+ // Melbourne midnight is always on the previous UTC date. Resolve the offset on this specific night.
+ const previousNoon=day.getTime()-12*3600000;
+ const [h,m]=hourFormat.format(new Date(previousNoon)).split(':').map(Number);
+ return previousNoon+((24-h)*60-m)*60000;
+}
+function bookingCalendar(navId,listId,rows,render,empty){
+ const nav=el(navId),body=el(listId),ownerView=navId==='carer-week';
+ const today=melbourneDate.format(new Date());
+ const anchor=new Date((nav.dataset.anchor||today)+'T00:00:00Z');
+ const mode=nav.dataset.mode||'week';
+ const monthStart=new Date(Date.UTC(anchor.getUTCFullYear(),anchor.getUTCMonth(),1));
+ const first=mode==='month'?monthStart:moveDay(anchor,-((anchor.getUTCDay()+6)%7));
+ const nextMonth=new Date(Date.UTC(anchor.getUTCFullYear(),anchor.getUTCMonth()+1,1));
+ const count=mode==='month'?moveDay(nextMonth,-1).getUTCDate():7;
+ function go(view,date,focus){
+  nav.dataset.mode=view;nav.dataset.anchor=dateKey(date);
+  bookingCalendar(navId,listId,rows,render,empty);
+  if(focus)nav.querySelector('h3').focus();
  }
- nav.dataset.week=dateKey(week);
- nav.replaceChildren();
- const change=shift=>{
-  nav.dataset.week=dateKey(moveDay(week,shift));
-  groupWeek(navId,listId,rows,render,empty);
-  nav.querySelector(shift<0?'button:first-child':'button:last-child').focus();
- };
- action(nav,'Previous week',()=>change(-7));
- const heading=node('p',nav,weekDay.format(week)+' – '+weekDay.format(moveDay(week,6)));
- heading.setAttribute('aria-live','polite');
- action(nav,'Next week',()=>change(7));
- container.replaceChildren();
- const first=dateKey(week),last=dateKey(moveDay(week,6));
- const byDay=new Map();
- for(const row of rows){
-  const day=melbourneDate.format(new Date(row.start));
-  if(day<first||day>last)continue;
-  if(!byDay.has(day))byDay.set(day,[]);
-  byDay.get(day).push(row);
+ nav.replaceChildren();body.replaceChildren();
+ const controls=node('div',nav);controls.className='calendar-controls';
+ for(const [view,label] of [['week','Week'],['month','Month']]){
+  action(controls,label,()=>go(view,anchor,true));
+  controls.lastChild.setAttribute('aria-pressed',String(mode===view));
  }
- for(const [day,sessions] of byDay){
-  const group=node('section',container);
-  node('h3',group,weekDay.format(new Date(day+'T00:00:00Z')));
-  for(const session of sessions)render(node('article',group),session);
+ action(controls,'Today',()=>go(mode,new Date(today+'T00:00:00Z'),true));
+ const title=mode==='day'?weekDay.format(anchor):mode==='week'?weekDay.format(first)+' – '+weekDay.format(moveDay(first,6)):monthFormat.format(first);
+ const bar=node('div',nav);bar.className='calendar-period';
+ for(const dir of [-1,1]){
+  if(dir===1){const h=node('h3',bar,title);h.tabIndex=-1;}
+  const newDate=mode==='month'?new Date(Date.UTC(anchor.getUTCFullYear(),anchor.getUTCMonth()+dir,1)):moveDay(anchor,dir*(mode==='day'?1:7));
+  action(bar,dir<0?'‹':'›',()=>go(mode,newDate,true));
+  bar.lastChild.setAttribute('aria-label',(dir<0?'Previous ':'Next ')+mode);
  }
- if(!byDay.size)node('p',container,empty);
+ function matches(start,end){return rows.filter(r=>Date.parse(r.start)<end&&Date.parse(r.end)>start);}
+ if(mode==='day'){
+  if(ownerView){
+   action(body,'Block time on this date',()=>{
+    const form=el('block-time');form.closest('details').open=true;
+    form.elements.date.value=dateKey(anchor);form.elements.from.focus();
+   });
+  }
+  const start=localMidnight(anchor),end=localMidnight(moveDay(anchor,1));
+  const sessions=matches(start,end);
+  if(!sessions.length)node('p',body,empty);
+  for(let t=start;t<end;t+=3600000){
+   const line=node('div',body);line.className='calendar-hour';
+   const label=node('time',line,hourFormat.format(new Date(t)));label.dateTime=new Date(t).toISOString();
+   const content=node('div',line);
+   for(const row of sessions.filter(r=>Date.parse(r.start)<t+3600000&&Date.parse(r.end)>t)){
+    if(t===start||Date.parse(row.start)>=t)render(node('article',content),row);
+    else node('small',content,ownerView?(states[row.status]||'Time off'):'Available until '+hourFormat.format(new Date(row.end)));
+   }
+  }
+  return;
+ }
+ const grid=node('div',body);grid.className='date-grid';
+ for(const label of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])node('small',grid,label);
+ if(mode==='month')for(let i=0;i<(first.getUTCDay()+6)%7;i++)node('span',grid);
+ let hasSessions=false;
+ for(let i=0;i<count;i++){
+  const day=moveDay(first,i),key=dateKey(day),sessions=matches(localMidnight(day),localMidnight(moveDay(day,1)));
+  const btn=node('button',grid);btn.type='button';
+  btn.disabled=!ownerView&&!sessions.length;
+  if(key===today)btn.setAttribute('aria-current','date');
+  const booked=sessions.some(r=>r.familyId);
+  btn.setAttribute('aria-label',weekDay.format(day)+(booked?', booked':sessions.length?', available':''));
+  node('strong',btn,String(day.getUTCDate()));
+  if(sessions.length){hasSessions=true;node('small',btn,booked?'Booked':sessions.every(r=>r.status==='blocked')?'Off':String(sessions.length));}
+  btn.onclick=()=>go('day',day,true);
+ }
+ if(!hasSessions)node('p',body,empty);
 }
 async function client(){
  const data=await api('home'+(el('week').value?'?week='+el('week').value:''));csrf=data.csrf;show('client');
@@ -82,13 +124,13 @@ async function client(){
   action(box,'Save care notes',async()=>{await api('child',{id:c._id,notes:notes.value});el('notice').textContent='Care notes saved.';});
  },'No child profiles on file.');
  el('agreement').textContent=data.account.agreement||'No current agreement on file.';
- groupWeek('family-week','calendar',data.open,(box,s)=>{
+ bookingCalendar('family-week','calendar',data.open,(box,s)=>{
   node('h4',box,period(s));node('p',box,'Deposit '+money(s.deposit));
   action(box,'Request booking',async()=>{
    await api('request',{id:s._id,deposit:s.deposit});await client();
    el('notice').textContent='Booking requested. Your reference is listed under Your bookings.';
   });
- },data.calendarError||'No available sessions this week.');
+ },data.calendarError||'No available sessions in this period.');
  list('bookings',data.bookings,(box,s)=>{node('h3',box,period(s));node('p',box,states[s.status]+' · '+s.reference);
  node('p',box,s.status==='callback'?'Your carer will call before requesting payment.':s.status==='deposit'?'Transfer '+money(s.deposit)+' using '+s.reference+' as the payment reference. Contact your carer for bank details.':'Deposit received.');
  if(s.status==='confirmed'){const url=new URL('https://calendar.google.com/calendar/render');const compact=v=>new Date(v).toISOString().replace(/[-:]/g,'').replace('.000','');url.search=new URLSearchParams({action:'TEMPLATE',text:'Care booking '+s.reference,dates:compact(s.start)+'/'+compact(s.end)});const a=node('a',box,'Add to Google Calendar');a.href=url.href;a.target='_blank';a.rel='noreferrer';}
@@ -152,7 +194,9 @@ async function owner(){
   const details=el('family-details');details.replaceChildren();
   if(account){node('p',details,'Emergency contact: '+account.emergency);for(const child of data.children.filter(c=>c.familyId===id))node('p',details,child.name+' · '+(account.childNotes?.[child._id]||'No care notes.'));}
  };terms.elements.id.onchange=loadAgreement;loadAgreement();
+ list('blocks',data.timeOff,(box,b)=>{node('p',box,period(b));action(box,'Remove block',async()=>{await api('manage/remove-time-off',{id:b._id});await owner();});},'');
  const weekly=el('weekly-availability');
+ el('booking-settings').open=!data.weekly;
  weekly.reset();
  if(data.weekly){
   const values={...data.weekly,standard:(data.weekly.standardCents/100).toFixed(2),short:(data.weekly.shortCents/100).toFixed(2)};
@@ -164,7 +208,7 @@ async function owner(){
  el('clear-weekly').hidden=!data.weekly;
  const render=(box,s)=>{
   node('h4',box,period(s));
-  const availability={busy:'Blocked by Google Calendar',unknown:'Calendar availability could not be verified'};
+  const availability={reserved:'Unavailable',busy:'Blocked by Google Calendar',unknown:'Calendar availability could not be verified'};
   node('p',box,[availability[s.calendarAvailability]||states[s.status],names.get(s.familyId),accounts.get(s.familyId)?.phone,s.reference,s.deposit&&money(s.deposit)].filter(Boolean).join(' · '));
   const actions={available:s.source==='weekly'?[]:[['withdraw','Withdraw session']],callback:[['approve','Interview complete · approve deposit'],['release','Decline and reopen']],deposit:[['paid','Confirm transfer received'],['release','Cancel and reopen']],confirmed:[]};
   for(const [key,label] of actions[s.status].filter(([key])=>key==='paid'||new Date(s.start)>new Date())){
@@ -178,18 +222,21 @@ async function owner(){
    });
   }
  };
- groupWeek('carer-week','carer-calendar',data.rows,(box,s)=>{
+ const calendarRows=data.rows.filter(s=>s.status!=='available'||!s.calendarAvailability)
+  .concat(data.timeOff.map(b=>({...b,status:'blocked'}))).sort((a,b)=>new Date(a.start)-new Date(b.start));
+ bookingCalendar('carer-week','carer-calendar',calendarRows,(box,s)=>{
+  if(s.status==='blocked'){node('h4',box,period(s));node('p',box,'Time off');return;}
   if(s.status==='available'||s.status==='confirmed'){render(box,s);return;}
   node('h4',box,period(s));
   node('p',box,states[s.status]+' · '+names.get(s.familyId));
- },'No sessions this week.');
+ },'No sessions in this period.');
  list('requests',data.rows.filter(row=>['callback','deposit'].includes(row.status)||['pending','attention'].includes(row.calendarSync?.state)),render,'No bookings need attention.');
 
 }
 function form(id,path,done){el(id).onsubmit=async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;el('notice').textContent='';try{const result=await api(path,Object.fromEntries(new FormData(el(id))));await done(result);}catch(e){el('notice').textContent=e.message;}finally{button.disabled=false;}};}
 for(const id of ['login','register'])form(id,id,async()=>{el(id).reset();await client();});
 form('profile','profile',async()=>{await client();el('notice').textContent='Contacts saved.';});
-form('slot','manage/slots',async()=>{el('slot').reset();await owner();el('notice').textContent='Session published.';});
+form('block-time','manage/time-off',async()=>{await owner();el('notice').textContent='Time blocked.';});
 form('terms','manage/agreement',async()=>{await owner();el('notice').textContent='Agreement saved.';});
 form('invite','manage/invite',r=>{el('token').textContent='Share privately with this family. Invitation valid for 24 hours: '+location.origin+'/portal.html#invite='+r.token;});
 el('week').onchange=()=>client().catch(e=>el('notice').textContent=e.message);

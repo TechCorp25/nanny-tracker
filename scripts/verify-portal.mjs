@@ -72,7 +72,13 @@ try{
  assert.equal((await first.request.get(base+'/portal-api/manage')).status(),401);
  const slot={start:format(start),end:format(start.plus({hours:2})),standard:'25.50',short:'50',noticeHours:48};
  await manage('slots',slot);await manage('slots',slot,400);
- await page.reload();await page.getByRole('button',{name:'Request booking'}).click();
+ await page.reload();
+ const familyNav=page.locator('#family-week');
+ await familyNav.getByRole('button',{name:'Month',exact:true}).click();
+ if(start.month!==DateTime.now().setZone('Australia/Melbourne').month)await familyNav.getByRole('button',{name:'Next month'}).click();
+ await page.locator('#calendar .date-grid button:enabled').first().click();
+ assert.equal(await page.locator('#calendar .calendar-hour').count(),24);
+ await page.getByRole('button',{name:'Request booking'}).click();
  await page.getByText(/Your carer will call before requesting payment/).waitFor();
  const booking=(await get(first,'/portal-api/home')).bookings[0];assert.equal(booking.deposit,2550);
  assert.equal((await get(second,'/portal-api/home')).bookings.length,0);
@@ -177,7 +183,7 @@ try{
  await post(second,'/portal-api/request',{id:String(stale._id),deposit:2550},otherSession.csrf,503);
  await manage('google/disconnect',{});
  assert.equal((await get(owner,google)).mode,'manual');
- assert.ok((await get(second,'/portal-api/home')).open.some(s=>s._id===String(blocked._id)));
+ assert.ok(!(await get(second,'/portal-api/home')).open.some(s=>s._id===String(blocked._id)));
  const schedule={days:[start.weekday],start:'12:00',end:'14:00',duration:60,noticeHours:48,standard:'20',short:'40',offFrom:'',offThrough:''};
  await carer.setViewportSize({width:375,height:812});
  await carer.reload();
@@ -191,8 +197,19 @@ try{
  assert.equal(await carer.evaluate(()=>document.documentElement.scrollWidth),375);
  const repeating=await db.collection('bookingSlots').find({source:'weekly',status:'available'}).sort({start:1}).toArray();
  assert.equal(repeating.length,12);
- const repeatingSlot=repeating[0];
+ const repeatingSlot=repeating[1];
  const portal=await get(second,'/portal-api/home');
+ assert.ok(!portal.open.some(s=>s._id===String(repeating[0]._id)),'post-booking hour is unavailable');
+ await post(second,'/portal-api/request',{id:String(repeating[0]._id),deposit:2000},otherSession.csrf,400);
+ const offDay=start.plus({weeks:2}).toISODate();
+ for(const times of [{from:'12:15',to:'12:30'},{from:'',to:''}]){
+  await manage('time-off',{date:offDay,...times});
+  const rows=(await get(second,'/portal-api/home')).open;
+  assert.ok(!rows.some(row=>row._id===String(repeating[4]._id)));
+  assert.equal(rows.some(row=>row._id===String(repeating[5]._id)),Boolean(times.from));
+  const block=(await get(owner,'/portal-api/manage')).timeOff[0];
+  await manage('remove-time-off',{id:block._id});
+ }
  const opening=portal.open.find(s=>s._id===String(repeatingSlot._id));
  await post(second,'/portal-api/request',{id:opening._id,deposit:opening.deposit},otherSession.csrf);
  const off=start.plus({weeks:1}).toISODate();
@@ -205,6 +222,11 @@ try{
  await carer.reload();
  await carer.getByRole('heading',{name:'Availability calendar'}).waitFor();
  await carer.locator('#carer-week').getByRole('button',{name:'Next week'}).click();
+ await carer.locator('#carer-week').getByRole('button',{name:'Month',exact:true}).click();
+ assert.equal(await carer.evaluate(()=>document.documentElement.scrollWidth),375);
+ await carer.locator('#carer-calendar .date-grid button').first().click();
+ await carer.getByRole('button',{name:'Block time on this date'}).click();
+ assert.ok(await carer.locator('#block-time [name=date]').inputValue());
  console.log('Weekly availability passed: recurring sessions, time off, navigation and existing booking preservation.');
  console.log('Google Calendar integration passed with a simulated provider: session-bound consent, encrypted storage, selection, privacy, busy-time checks, provider outage and disconnect.');
  console.log('Portal integration passed: invitations, onboarding, weekly expense privacy, owner isolation, callback, deposit tiers, transfer confirmation and concurrent requests.');
