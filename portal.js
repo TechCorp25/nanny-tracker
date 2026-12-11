@@ -34,6 +34,16 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
  const calendarSync=await createBookingCalendarSync(slots,google);
  const config=db.collection('bookingConfig');
  await config.updateOne({_id:'calendar'},{$setOnInsert:{revision:0}},{upsert:true});
+ const blocks=db.collection('bookingTimeOff');
+ const hour=3600000;
+ const reserved=['callback','deposit','confirmed'];
+ async function restrictions(session){
+  const since=new Date(Date.now()-hour);
+  const bookings=await slots.find({status:{$in:reserved},end:{$gt:since}},{session,projection:{start:1,end:1}}).toArray();
+  const unavailable=await blocks.find({end:{$gt:new Date()}},{session}).toArray();
+  return unavailable.concat(bookings.map(b=>({start:new Date(+b.start-hour),end:new Date(+b.end+hour)})));
+ }
+ const overlaps=(slot,ranges)=>ranges.some(range=>range.start<slot.end&&range.end>slot.start);
  const weeklyAvailability=createWeeklyAvailability(config,slots,client);
  const clientOnly=(req,res,next)=>req.session.user==='client'?next():res.status(401).json({error:'Family sign-in required.'});
  const endpoint=fn=>wrap(async(req,res)=>{try{await fn(req,res);}catch(e){
@@ -93,7 +103,7 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
    db.collection('expenses').find({familyId:fid,purchaseDate:{$gte:week.toISODate(),$lt:week.plus({weeks:1}).toISODate()}},{projection:{purchaseDate:1,description:1,amountCents:1,expenseType:1}}).sort({purchaseDate:1}).toArray(),
    slots.find({familyId:fid,end:{$gt:now}},{projection:{calendarSync:0}}).sort({start:1}).toArray(),slots.find({status:'available',start:{$gt:now}}).sort({start:1}).toArray()]);
   let available=[],calendarError;
-  try{available=await google.availableSlots(open);}catch{calendarError="Availability could not be verified. Please check back shortly.";}
+  try{const ranges=await restrictions();available=await google.availableSlots(open.filter(slot=>!overlaps(slot,ranges)));}catch{calendarError="Availability could not be verified. Please check back shortly.";}
   res.json({calendarError,csrf:req.session.csrf,family,account,children,expenses,week:week.toISODate(),bookings,open:available.map(s=>({_id:s._id,start:s.start,end:s.end,deposit:deposit(s,now)}))});
  }));
  app.post('/portal-api/child',clientOnly,csrf,endpoint(async(req,res)=>{
@@ -109,10 +119,11 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   if(!candidate)invalid('This time is no longer available.');
   await checkAvailability(candidate);
   await client.withSession(session=>session.withTransaction(async()=>{
+   await config.updateOne({_id:'calendar'},{$inc:{revision:1}},{session});
    const now=new Date(),account=await accounts.findOneAndUpdate({familyId:fid},{$inc:{requestCount:1}},{session,returnDocument:'after'});
    if(!account.approved&&await slots.findOne({familyId:fid,status:'callback',end:{$gt:now}},{session}))invalid('Your first booking is awaiting a callback.');
    const slot=await slots.findOne({_id,status:'available',start:{$gt:now}},{session});
-   if(!slot)invalid('This time is no longer available.');
+   if(!slot||overlaps(slot,await restrictions(session)))invalid('This time is no longer available.');
    const cents=deposit(slot,now);
    if(req.body.deposit!==cents)invalid('The deposit changed. Refresh the calendar before booking.');
    await slots.updateOne({_id:slot._id},{$set:{status:account.approved?'deposit':'callback',familyId:fid,reference:'NT'+randomBytes(6).toString('hex').toUpperCase(),deposit:cents}},{session});
@@ -135,7 +146,10 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
    for(const row of openings)row.calendarAvailability='unknown';
   }
   const children=await db.collection('children').find({removed:{$ne:true}},{projection:{familyId:1,name:1}}).toArray();
-  res.json({csrf:req.session.csrf,weekly,rows,children,families:await families.find({},{projection:{name:1}}).sort({name:1}).toArray(),accounts:await accounts.find({},{projection:{familyId:1,phone:1,emergency:1,agreement:1,childNotes:1}}).toArray()});
+  const ranges=await restrictions();
+  for(const row of openings)if(overlaps(row,ranges))row.calendarAvailability='reserved';
+  const timeOff=await blocks.find({end:{$gt:new Date()}}).sort({start:1}).toArray();
+  res.json({csrf:req.session.csrf,weekly,rows,timeOff,children,families:await families.find({},{projection:{name:1}}).sort({name:1}).toArray(),accounts:await accounts.find({},{projection:{familyId:1,phone:1,emergency:1,agreement:1,childNotes:1}}).toArray()});
  }));
  app.post('/portal-api/manage/invite',csrf,endpoint(async(req,res)=>{
   const fid=slotId(req.body.id);
@@ -148,6 +162,23 @@ export async function registerPortal(app,{db,client,auth,csrf,wrap}){
   const agreement=field(req.body.agreement,'agreement',3000);
   const result=await accounts.updateOne({familyId:slotId(req.body.id)},{$set:{agreement}});
   if(!result.matchedCount)invalid('Choose a family with a portal account.');res.json({ok:true});
+ }));
+ app.post('/portal-api/manage/time-off',csrf,endpoint(async(req,res)=>{
+  const {date,from,to}=req.body;
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||Boolean(from)!==Boolean(to))invalid('Choose a date and both times, or leave both times empty.');
+  const day=DateTime.fromISO(date,{zone});
+  const start=instant(date+'T'+(from||'00:00'));
+  const end=to?instant(date+'T'+to):day.plus({days:1}).toJSDate();
+  if(end<=start||end<=new Date())invalid('Choose a future period.');
+  await client.withSession(session=>session.withTransaction(async()=>{
+   await config.updateOne({_id:'calendar'},{$inc:{revision:1}},{session});
+   if(await slots.findOne({status:{$in:reserved},start:{$lt:end},end:{$gt:start}},{session}))invalid('This period already has a booking.');
+   await blocks.insertOne({start,end},{session});
+  }));
+  res.json({ok:true});
+ }));
+ app.post('/portal-api/manage/remove-time-off',csrf,endpoint(async(req,res)=>{
+  await blocks.deleteOne({_id:slotId(req.body.id)});res.json({ok:true});
  }));
  app.post('/portal-api/manage/weekly',csrf,endpoint(async(req,res)=>{
   let weekly;

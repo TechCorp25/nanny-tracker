@@ -50,7 +50,7 @@ Run `npm ci && npm test`. For browser and database integration checks, run `npx 
 
 The home page opens the family sign-in. Carers use the **Carer access** tab. Signed-in carers use **Manage client access and booking calendar** on Overview. Existing families redeem a private, single-use invitation from the carer (valid for 24 hours). New families create an account with a child profile, callback number and emergency contact. Each account sees only its linked family's weekly expenses, child notes, bookings and current agreement.
 
-Publish each bookable session with Melbourne start/end times, two AUD deposit amounts and a notice threshold in hours. Notice strictly below the threshold uses the short-notice amount. Requests reserve the entire session and snapshot the deposit. A new family's first request requires a successful callback before payment instructions appear. Share bank details privately and reconcile transfers using the booking reference. Mark the deposit received to confirm the booking. Declining a pending request reopens the session.
+Set regular working hours, a session length, two AUD deposit amounts and a notice threshold once in Booking management. Notice strictly below the threshold uses the short-notice amount. Requests reserve the entire session and snapshot the deposit. A new family's first request requires a successful callback before payment instructions appear. Share bank details privately and reconcile transfers using the booking reference. Mark the deposit received to confirm the booking. Declining a pending request reopens the session.
 
 ### Connect the carer’s Google Calendar
 
@@ -66,7 +66,7 @@ Open **Booking management**, choose **Connect Google Calendar**, and grant conse
 
 An existing server-configured `GOOGLE_CALENDAR_REFRESH_TOKEN` and optional `GOOGLE_CALENDAR_ID` continue to work until the carer connects or disconnects through the portal. Published sessions remain in Care Ledger.
 
-Use **Weekly availability** to publish fixed-length sessions on selected working days over a rolling six-week window. Set the standard and short-notice deposits once for the schedule. Enter an inclusive date range to pause the repeating schedule for time off, and use **Publish a one-off session** for additional hours. Changing or stopping the schedule keeps requests and confirmed bookings.
+The calendar automatically offers dates within regular hours over a rolling six-week window. Carers can block a whole day or part of a day from **Block a date or time**. New requests immediately reserve the booked period and one hour on either side. Families see available times without the details of other bookings. Changing the regular hours preserves existing bookings.
 
 Once the carer confirms a transfer, Care Ledger queues an event on a dedicated **Care Ledger Bookings** calendar in the connected Google account. Existing connections with busy-time access only must reconnect and allow booking event access. The app creates one private event with a generic title and the session times. Keep the dedicated calendar private in Google. Families see their own bookings and may add them to their own calendars using the existing link.
 
