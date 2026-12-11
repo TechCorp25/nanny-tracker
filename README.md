@@ -62,7 +62,7 @@ Set these values on the server:
 - `GOOGLE_CALENDAR_REDIRECT_URI` with the registered callback URL.
 - `GOOGLE_CALENDAR_TOKEN_KEY` with a persistent, random 32-byte encryption key written as 64 hexadecimal characters. Generate it with `openssl rand -hex 32` and keep it in Render’s environment.
 
-Open **Booking management**, choose **Connect Google Calendar**, and grant consent. The primary calendar is selected initially. Use **Choose calendars** to add or change calendars and **Test connection** to verify that Google returns busy times. The app reads calendar names for the carer’s settings and uses only busy intervals for family availability. A Google outage prevents requests when the app cannot verify the chosen time. Disconnect removes the stored token from Care Ledger and returns to manual availability. To revoke the app’s Google grant as well, remove it from the Google account’s connected apps.
+Open **Booking management → Settings → Google Calendar**, choose **Connect Google Calendar**, and grant consent. The primary calendar is selected initially. Use **Choose calendars** to add or change calendars and **Test connection** to verify that Google returns busy times. The app reads calendar names for the carer’s settings and uses only busy intervals for family availability. A Google outage prevents requests when the app cannot verify the chosen time. Disconnect removes the stored token from Care Ledger and returns to manual availability. To revoke the app’s Google grant as well, remove it from the Google account’s connected apps.
 
 An existing server-configured `GOOGLE_CALENDAR_REFRESH_TOKEN` and optional `GOOGLE_CALENDAR_ID` continue to work until the carer connects or disconnects through the portal. Published sessions remain in Care Ledger.
 

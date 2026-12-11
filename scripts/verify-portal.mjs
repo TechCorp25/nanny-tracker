@@ -100,6 +100,10 @@ try{
  const google='/portal-api/manage/google';
  const carer=await owner.newPage();
  await carer.goto(base+'/portal.html');
+ const settings=carer.getByRole('button',{name:'Settings',exact:true});
+ assert.equal(await carer.locator('#owner-settings').isVisible(),false);
+ await settings.click();
+ await carer.locator('#google-panel summary').click();
  await carer.getByRole('button',{name:'Connect Google Calendar',exact:true}).waitFor();
  await post(first,google+'/connect',{},own.csrf,401);
  await post(owner,google+'/connect',{},'',403);
@@ -117,6 +121,8 @@ try{
  assert.ok(dbConnection.token.ciphertext);
  assert.ok(!JSON.stringify(dbConnection).includes('fake-refresh'));
  await carer.reload();
+ await settings.click();
+ await carer.locator('#google-panel summary').click();
  await carer.getByRole('button',{name:'Choose calendars'}).click();
  await carer.getByRole('checkbox',{name:'Personal test calendar'}).check();
  await carer.getByRole('button',{name:'Save calendar selection'}).click();
@@ -171,6 +177,7 @@ try{
  assert.equal(reconnectSync.attempts,1);
  assert.match(reconnectSync.error,/Reconnect your Google account/);
  await carer.reload();
+ await carer.getByRole('button',{name:/^Requests/}).click();
  await carer.locator('#requests').getByText(/Reconnect your Google account/).waitFor();
  const familyView=await get(second,'/portal-api/home');
  assert.equal(familyView.bookings.find(row=>row._id===String(reconnectId)).calendarSync,undefined);
@@ -187,6 +194,8 @@ try{
  const schedule={days:[start.weekday],start:'12:00',end:'14:00',duration:60,noticeHours:48,standard:'20',short:'40',offFrom:'',offThrough:''};
  await carer.setViewportSize({width:375,height:812});
  await carer.reload();
+ await settings.click();
+ await carer.locator('#booking-settings summary').click();
  const weeklyForm=carer.locator('#weekly-availability');
  await weeklyForm.locator('[name=days][value="'+start.weekday+'"]').check();
  for(const name of ['start','end','duration','noticeHours','standard','short']){
