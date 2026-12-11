@@ -185,6 +185,16 @@ el('google-selection').onsubmit=async event=>{
  }catch(error){el('notice').textContent=error.message;}
  finally{event.submitter.disabled=false;}
 };
+function bookingSection(id){
+ for(const button of document.querySelectorAll('.owner-nav button')){
+  const target=button.getAttribute('aria-controls');
+  el(target).hidden=target!==id;
+  button.setAttribute('aria-pressed',String(target===id));
+ }
+}
+for(const button of document.querySelectorAll('.owner-nav button')){
+ button.onclick=()=>bookingSection(button.getAttribute('aria-controls'));
+}
 async function owner(){
  const data=await api('manage');csrf=data.csrf;show('owner');el('title').textContent='Booking management';
  const names=new Map(data.families.map(f=>[f._id,f.name])),accounts=new Map(data.accounts.map(a=>[a.familyId,a]));
@@ -196,7 +206,7 @@ async function owner(){
  };terms.elements.id.onchange=loadAgreement;loadAgreement();
  list('blocks',data.timeOff,(box,b)=>{node('p',box,period(b));action(box,'Remove block',async()=>{await api('manage/remove-time-off',{id:b._id});await owner();});},'');
  const weekly=el('weekly-availability');
- el('booking-settings').open=!data.weekly;
+
  weekly.reset();
  if(data.weekly){
   const values={...data.weekly,standard:(data.weekly.standardCents/100).toFixed(2),short:(data.weekly.shortCents/100).toFixed(2)};
@@ -230,7 +240,9 @@ async function owner(){
   node('h4',box,period(s));
   node('p',box,states[s.status]+' · '+names.get(s.familyId));
  },'No sessions in this period.');
- list('requests',data.rows.filter(row=>['callback','deposit'].includes(row.status)||['pending','attention'].includes(row.calendarSync?.state)),render,'No bookings need attention.');
+ const requests=data.rows.filter(row=>['callback','deposit'].includes(row.status)||['pending','attention'].includes(row.calendarSync?.state));
+ el('request-count').textContent=requests.length?' ('+requests.length+')':'';
+ list('requests',requests,render,'No bookings need attention.');
 
 }
 function form(id,path,done){el(id).onsubmit=async event=>{event.preventDefault();const button=event.submitter;button.disabled=true;el('notice').textContent='';try{const result=await api(path,Object.fromEntries(new FormData(el(id))));await done(result);}catch(e){el('notice').textContent=e.message;}finally{button.disabled=false;}};}
@@ -275,6 +287,7 @@ async function init(){
   await owner();
   const outcome=new URLSearchParams(location.search).get('calendar');
   if(outcome){
+   bookingSection('owner-settings');el('google-panel').open=true;
    el('notice').textContent=outcome==='connected'?'Google Calendar connected. Review the selected calendars.':'Google Calendar could not be connected. Check your permissions and try again.';
    history.replaceState(null,'',location.pathname);
   }
